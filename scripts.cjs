@@ -3,12 +3,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { Resvg } = require('@resvg/resvg-js');
-const electron = require('electron');
+// Electron is optional and only used by the legacy layout and fixture tests.
+const electron = process.argv[2]==='assets'?null:require('electron');
 const cmd = process.argv[2];
 process.chdir(__dirname);
 const dst = path.join(__dirname, 'assets');
 fs.mkdirSync(dst, {recursive: true});
-if(process.platform==='win32'){
+if(cmd!=='assets'&&process.platform==='win32'){
   const base=path.join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319');
   const refs=['UIAutomationClient','UIAutomationTypes','WindowsBase']
     .map(name=>'/reference:'+path.join(base,'WPF',name+'.dll'));
@@ -23,7 +24,7 @@ for (const file of ['openai.svg', 'deepseek-color.svg', 'gemini-color.svg', 'cla
 }
 fs.copyFileSync('node_modules/markdown-it/dist/browser/markdown-it.umd.min.js','assets/markdown-it.min.js');
 fs.copyFileSync('node_modules/markdown-it/LICENSE','assets/markdown-it.LICENSE');
-for (const pkg of ['selection-hook','node-gyp-build','lucide-static']) {
+for (const pkg of cmd==='assets'?['lucide-static']:['selection-hook','node-gyp-build','lucide-static']) {
   fs.copyFileSync('node_modules/'+pkg+'/LICENSE', 'assets/'+pkg+'.LICENSE');
 }
 const icons = require('lucide-static/icon-nodes.json');
@@ -49,32 +50,14 @@ const logo = fs.readFileSync('lens.svg');
 for (const width of [32,512]) {
   fs.writeFileSync('assets/icon'+width+'.png', new Resvg(logo, {fitTo:{mode:'width',value:width}}).render().asPng());
 }
-if (cmd === 'build') {
-  const { build } = require('electron-builder');
-  build({publish:'never', config:{
-    appId:'com.kiteway.lens', electronVersion:require('electron/package.json').version,
-    electronDist:path.dirname(electron), npmRebuild:false,
-    directories:{output:path.resolve(process.env.LENS_DIST_DIR||'dist')},
-    files:['main.cjs','preload.cjs','core.cjs','scope.cjs','drag.cjs','browser-range.cjs','store.cjs','recent.cjs','api.cjs','kiteway/**/*','web.cjs','web-submit.cjs','web-account.cjs','web-links.cjs','site-icon.cjs','lens.svg','assets/**/*','ui/**/*','package.json',
-      '!node_modules/selection-hook/{docs,examples,src}/**/*','!node_modules/selection-hook/CLAUDE.md',
-      '!node_modules/node-addon-api/**/*'],
-    extraResources:['LICENSE','THIRD_PARTY_NOTICES.md'],
-    asarUnpack:['**/*.node','assets/BrowserRange.exe'],
-    icon:'assets/icon512.png',
-    win:{target:['nsis','portable'],signExecutable:false,artifactName:'Kiteway-Lens-${version}-${arch}-Setup.${ext}'},
-    portable:{artifactName:'Kiteway-Lens-${version}-${arch}-Portable.${ext}'},
-    nsis:{oneClick:false,allowToChangeInstallationDirectory:true,perMachine:false,deleteAppDataOnUninstall:false},
-    mac:{target:'dmg',category:'public.app-category.productivity'},
-    linux:{target:'AppImage',category:'Utility'},
-  }}).catch(error=>{ console.error(error); process.exitCode=1; });
-} else if (['start','test','stability','layout','toolbar','sessions'].includes(cmd)) {
+if (['test','stability','layout','toolbar','sessions'].includes(cmd)) {
   const env = {...process.env};
   delete env.ELECTRON_RUN_AS_NODE;
-  const entry={start:'.',test:'test/desktop.cjs',stability:'test/stability.cjs',layout:'test/layout.cjs',toolbar:'test/toolbar.cjs',sessions:'test/sessions.cjs'}[cmd];
+  const entry={test:'test/desktop.cjs',stability:'test/stability.cjs',layout:'test/layout.cjs',toolbar:'test/toolbar.cjs',sessions:'test/sessions.cjs'}[cmd];
   if(cmd==='sessions')env.LENS_TEST_SESSION_DIR=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'lens-threads-'));
   for(const stage of cmd==='sessions'?['initial','reopen']:['']){
     if(stage)env.LENS_TEST_SESSION_STAGE=stage;
-    const child = spawnSync(electron,[entry],{stdio:'inherit',env,windowsHide:cmd!=='start'});
+    const child = spawnSync(electron,[entry],{stdio:'inherit',env,windowsHide:true});
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
     if(process.exitCode)break;

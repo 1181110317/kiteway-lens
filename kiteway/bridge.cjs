@@ -97,7 +97,7 @@ function connect(source,bin,open,onClose){
     turn.resolve(turn.answer);
     turn=null;
     idle=setTimeout(()=>stop(),30*60*1000);
-    idle.unref();
+    idle.unref?.();
   }
   function receive(message){
     if(!message||closed)return;

@@ -1,5 +1,4 @@
 'use strict';
-const {BrowserWindow,WebContentsView,session,Menu,screen}=require('electron');
 const {sites,check,allowsWebSend,maxPrompt}=require('./core.cjs');
 const {submitVisible}=require('./web-submit.cjs');
 const {inspectProfile}=require('./web-account.cjs');
@@ -28,6 +27,7 @@ function allowedNavigation(site,raw) {
 // Viewport updates and one-shot submissions are deliberately separate. A
 // resize, a navigation or a restored thread cannot start a submission.
 function createWeb({changed,tr=x=>x,getSites=()=>sites,options,links,accountHints,getPanel}){
+  const {BrowserWindow,WebContentsView,session,Menu,screen}=require('electron');
   const states={},profiles=new Map(),accounts=new Map(),chats=new Map();
   const used=new Set();
   function cancelPending(){
