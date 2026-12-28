@@ -1,0 +1,14 @@
+/* The rail keeps a fixed footprint when a menu is opened. */
+body,#root{width:max-content;height:max-content;background:transparent}
+#root .rail{box-shadow:none;margin:0}
+.rail .source .clip{font-size:12.5px;max-width:78px}
+.rail .source{padding-inline:7px}
+.rail .ib{width:28px}
+.rail .action-label{max-width:4.25em}
+.rail .source[aria-expanded=true] svg:last-child{color:inherit;transform:rotate(180deg)}
+.rail .source .kind-badge{font-size:10px;padding:1px 4px}
+.icons-only .rail button:not(.ib){padding-inline:8px}
+.icons-only .rail .source{padding-inline:6px}
+.rail button[data-do=dismiss]:hover{background:var(--sub);color:var(--ink)}
+:lang(en) .rail .action-label{max-width:6.25em}
+:lang(en) .rail button:has(.action-label){padding-inline:6px;gap:4px}

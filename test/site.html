@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Standalone site fixture</title>
+<div id="signed" hidden data-testid="profile-button">测试账号</div>
+<button id="login">登录</button>
+<main hidden>
+  <button data-testid="model-switcher-dropdown-button" id="model">快速</button>
+  <section role="menu" hidden>
+    <button role="menuitemradio">快速</button>
+    <button role="menuitemradio">深度思考</button>
+    <button role="menuitemradio" disabled>不可用</button>
+    <button role="menuitem">升级套餐</button>
+  </section>
+  <div id="messages"></div>
+  <textarea id="chat-input" name="prompt"></textarea>
+  <button data-testid="send-button" aria-label="发送消息" id="send">发送</button>
+</main>
+<script>
+  const $=selector=>document.querySelector(selector);
+  function refresh(){
+    const signed=localStorage.getItem('signed')==='yes';
+    $('#login').hidden=signed;
+    $('#signed').hidden=!signed;
+    $('main').hidden=!signed && location.hostname!=='chatgpt.com';
+  }
+  $('#login').onclick=()=>{localStorage.setItem('signed','yes');refresh();};
+  refresh();
+  $('#model').onclick=()=>{$('section').hidden=!$('section').hidden;};
+  for(const item of document.querySelectorAll('[role="menuitemradio"]'))item.onclick=()=>{
+    $('#model').textContent=item.textContent;
+    $('section').hidden=true;
+  };
+  window.questions=[];
+  // Replicate a logged-in site with no accessible send button.
+  if(location.hostname==='chat.deepseek.com')$('#send').remove();
+  else $('#send').onclick=()=>questions.push($('textarea').value);
+  $('textarea').onkeydown=e=>{if(e.key==='Enter')questions.push($('textarea').value);};
+</script>

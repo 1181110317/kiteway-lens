@@ -1,0 +1,62 @@
+body,#root{width:max-content;height:max-content;background:transparent}
+.menu{
+  position:relative;overflow:auto;overscroll-behavior:contain;scroll-padding:5px;
+  max-height:var(--available,458px);max-width:var(--max-width,320px);padding:5px;
+  background:var(--surface);border:1px solid var(--edge);border-radius:11px
+}
+.menu button{font-size:13px;font-weight:450;line-height:1.45;min-height:31px;padding:4px 9px;
+  gap:10px;border:0;justify-content:flex-start;text-align:left;border-radius:7px;color:var(--ink)}
+.menu button svg:not(.logo){stroke-width:1.75}
+.menu button>svg:not(.logo){color:var(--secondary)}
+.actions{width:160px}
+.actions:has(.once){width:176px}
+.actions.long-actions{width:208px}
+.more-list,.more-footer{display:flex;flex-direction:column;gap:1px}
+.more-footer{margin-top:5px;padding-top:5px;position:relative}
+.more-footer::before{content:"";inset:0 7px auto;position:absolute;height:1px;background:var(--line)}
+.more-footer button{color:var(--secondary);font-size:12.5px;min-height:30px}
+.more-footer button svg{color:var(--muted)}
+.actions .once{width:100%;background:var(--bg);font-size:12px;min-height:30px;margin-bottom:4px}
+.actions .once[aria-pressed=true]{color:var(--accent);background:var(--tint)}
+.actions .once svg:last-child{margin-left:auto}
+.actions button:is(:hover,:focus-visible):not(:disabled){background:var(--tint);color:var(--strong)}
+.actions button:is(:hover,:focus-visible):not(:disabled)>svg{color:var(--accent)}
+.actions button:active:not(:disabled){background:color-mix(in srgb,var(--accent) 14%,var(--surface))}
+.actions .action-label{min-width:0;line-height:19px}
+.actions.long-actions .action-label{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.actions button:focus-visible{outline:0}
+.actions button:focus-visible:not(.once)::after{content:'↵';font-size:13px;margin-left:auto;color:var(--accent)}
+.menu button:focus-visible:not(.once){box-shadow:inset 0 0 0 1px var(--focus)}
+@media(forced-colors:active){.actions button:focus-visible{outline:2px solid Highlight}}
+
+.models{width:282px;padding:6px}
+.menu-title{padding:4px 9px;gap:6px;color:var(--kind-color);font-weight:600;font-size:11.5px}
+.menu-title span{color:var(--muted);font-weight:400;font-size:11px;font-variant-numeric:tabular-nums}
+.menu-section+.menu-section{margin-top:4px;padding-top:4px;border-top:1px solid var(--line)}
+.site-grid,.agent-list{display:grid;grid-template-columns:minmax(0,1fr);gap:1px}
+.model-entry{gap:0;border-radius:7px;padding-right:3px}
+.model-entry>button:first-child{flex:1;min-height:31px;padding:4px 7px;gap:9px}
+.site-grid .model-entry>button:first-child{min-height:30px}
+.model-text{flex:1;min-width:0;display:grid;line-height:1.45}
+.model-text small{color:var(--muted);font-size:11.5px;font-weight:400}
+.model-entry:has([aria-pressed=true]){background:var(--tint)}
+.model-entry button[aria-pressed=true]{font-weight:600;color:var(--strong)}
+.model-entry button[aria-pressed=true]>svg:last-child{color:var(--accent);stroke-width:2}
+.model-entry:not(:has([aria-pressed=true])):is(:hover,:focus-within){background:var(--bg)}
+.model-entry button:hover:not(:disabled){background:none}
+.model-entry button.ib{width:24px;min-height:25px;padding:0;justify-content:center;opacity:0}
+.model-entry:hover .ib,.model-entry:focus-within .ib,.model-entry .ib.on{opacity:1}
+.model-entry .ib:hover:not(:disabled) svg,.model-entry .ib.on svg{color:var(--accent)}
+.model-entry .ib svg{width:13px}
+.model-entry .ib.on svg{fill:currentColor}
+.entry-logo{display:grid;place-content:center;flex:none;width:20px;height:21px}
+.entry-logo .api-ico{color:var(--kind-color)}
+.model-entry .model-text [data-status=signed]{color:var(--good)}
+.site-grid .model-text{display:flex;align-items:center;gap:9px}
+.site-grid .model-text small{flex:0 1 auto;min-width:0;max-width:55%;margin-left:auto}
+.site-grid .model-caption{flex-shrink:.6}
+.agent-list .model-text{row-gap:1px}
+.agent-list .model-text>span{font-weight:550}
+.agent-list .entry-logo{width:26px;height:26px;border-radius:8px;background:var(--kind-bg)}
+.model-caption{gap:7px;min-width:0}
+.model-caption em{flex:none;font-size:11px;font-weight:500;font-style:normal;color:var(--kind-color);background:var(--kind-bg);border-radius:5px;padding:1px 5px}

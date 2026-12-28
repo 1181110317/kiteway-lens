@@ -1,0 +1,48 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Local chat fixture</title>
+<link href="./brand.svg" rel="icon">
+<input type="text" placeholder="Search">
+<main></main>
+<script>
+  const custom=location.pathname.endsWith('/custom');
+  const root=document.querySelector('main');
+  root.innerHTML=custom?
+    '<button class="mode">A</button><div hidden><button class="opt">A</button><button class="opt">B</button></div><div class="history"></div><div contenteditable="true" class="box"> </div><button class="go">Go</button>':
+    '<select name="model"><option>快速</option><option>推理</option><option disabled>不可用</option></select><div class="history"></div><form><textarea placeholder="输入问题"></textarea><button type="submit">↑</button></form>';
+  const $=s=>root.querySelector(s);
+  document.cookie='example=fixture;path=/';
+  let model='default',count=0;
+  if(custom){
+    $('.mode').onclick=()=>$('.opt').parentElement.hidden=false;
+    for(const b of root.querySelectorAll('.opt'))b.onclick=()=>{
+      model=$('.mode').textContent=b.textContent;
+      b.parentElement.hidden=true;
+    };
+    $('.go').onclick=send;
+    if(location.search==='?enter'){
+      $('.go').remove();
+      $('.box').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();send();}};
+    }
+  }else{
+    $('select').onchange=()=>model=$('select').value;
+    $('form').onsubmit=e=>{e.preventDefault();send();};
+  }
+  function send(){
+    const input=$('textarea,.box');
+    const question=(custom?input.innerText:input.value).trim();
+    if(!question)return;
+    if(custom)input.innerText='';else input.value='';
+    const user=document.createElement('div');
+    user.className='user-message';user.textContent=question;
+    const response=document.createElement('div');
+    response.className=custom?'out':'assistant-message';
+    response.textContent='回答中';
+    response.dataset.isStreaming='true';
+    $('.history').append(user,response);
+    setTimeout(()=>{
+      response.textContent=[model,++count,question].join(' · ');
+      response.dataset.isStreaming='false';
+    },380);
+  }
+</script>

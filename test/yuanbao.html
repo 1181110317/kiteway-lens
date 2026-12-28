@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>本地编辑器测试</title>
+<div class="ql-editor" contenteditable="true"></div>
+<div style="position:fixed;left:14px;bottom:10px;display:flex;align-items:center;gap:8px;width:225px;height:52px;padding-left:14px">
+  <img width="30" height="30" alt="头像" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E"><span>示例昵称</span>
+</div>
+<script>
+  const editor=document.querySelector('.ql-editor');
+  window.questions=[];
+  editor.addEventListener('keydown',event=>{
+    if(event.key!=='Enter')return;
+    event.preventDefault();
+    questions.push(editor.innerText.trim());
+    editor.replaceChildren();
+    const reply=document.createElement('div');
+    reply.className='agent-chat__bubble--ai';
+    reply.textContent='本地回复 '+questions.length;
+    document.body.append(reply);
+  });
+</script>

@@ -1,0 +1,158 @@
+:root{
+  color-scheme:light;
+  --bg:#f6f7fa;--surface:#fff;--sub:#eff1f6;--ink:#191e2b;--secondary:#454e61;--muted:#667085;--line:#e5e8ef;
+  --accent:#534ad3;--tint:#efeeff;--strong:#4138b5;--on-accent:white;
+  --good:#0a795d;--fresh:#e5f6ef;--danger:#bd3948;
+  --edge:color-mix(in srgb,var(--line) 78%,var(--ink) 8%);
+  --focus:color-mix(in srgb,var(--accent) 72%,var(--surface));
+  --halo:0 0 0 3px color-mix(in srgb,var(--accent) 12%,transparent);
+  --depth:0 1px 2px #20234106,0 4px 14px #20234105;
+  --lift:0 1px 3px #20274108,0 6px 20px #23244909;
+  --quiet:color-mix(in srgb,var(--bg) 70%,var(--surface));
+  --ghost:color-mix(in srgb,var(--tint) 60%,var(--surface));
+  --radius:14px;--control:9px;
+  --size:15px;
+  font:14px/1.55 "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;
+  color:var(--ink);font-synthesis-weight:auto;
+}
+:root[data-size="14"]{--size:14px}
+:root[data-size="16"]{--size:16px}
+:root[data-size="18"]{--size:18px}
+:root[data-theme="mint"]{
+  --bg:#f1f6f4;--surface:#fdfffe;--sub:#ebf3ee;--ink:#172f2b;--secondary:#3d5650;--muted:#58736c;--line:#dce9e3;
+  --accent:#007765;--strong:#005c50;--tint:#dcf4ed
+}
+:root[data-theme="sand"]{
+  --bg:#f8f5ef;--surface:#fffefa;--sub:#f5f0e8;--ink:#362c28;--secondary:#644d40;--muted:#80695a;--line:#eae3d7;
+  --accent:#a2532c;--strong:#863b17;--tint:#faeadc
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#17191f;--surface:#20232b;--sub:#2a2e38;--ink:#f1f2fa;--secondary:#d0d5e1;--muted:#a5aec2;--line:#353945;
+  --accent:#ada7ff;--strong:#c4bfff;--tint:#333254;--on-accent:#181632;
+  --good:#73dbb7;--fresh:#173c34;--danger:#ff909d;
+  --depth:0 2px 8px #0002;--lift:0 4px 20px #0003
+}
+*{box-sizing:border-box}
+body,h1,h2,h3,p{margin:0}
+body{user-select:none;overflow:hidden}
+::selection{background:color-mix(in srgb,var(--accent) 20%,transparent)}
+button,input,textarea,select{font:inherit;color:inherit;min-width:0}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;flex:none;padding:0 12px;border:1px solid transparent;border-radius:var(--control);min-height:34px;background:none;cursor:pointer;white-space:nowrap;transition:background-color .12s,color .12s,border-color .12s}
+button:hover:not(:disabled){background-color:var(--sub)}
+button:active:not(:disabled){background-color:var(--line)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+button.ib{color:var(--muted);width:32px;min-height:32px;padding:0}
+button.ib:hover:not(:disabled){color:var(--ink)}
+button.primary{color:var(--on-accent);background-color:var(--accent);font-weight:600}
+button.primary:hover:not(:disabled){color:var(--on-accent);background-color:var(--strong)}
+button.soft,button.ib.on,button.soft:hover:not(:disabled){color:var(--accent);background-color:var(--tint)}
+button.outline{background-color:var(--surface);border-color:var(--line);color:var(--secondary)}
+button.outline:hover:not(:disabled){background-color:var(--bg);border-color:var(--edge);color:var(--ink)}
+button.danger{color:var(--danger)}
+input:not([type=checkbox],[type=radio]),textarea,select{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background-color:var(--surface);outline:0}
+input:not([type=checkbox],[type=radio]):focus,textarea:focus,select:focus-visible{border-color:var(--focus);box-shadow:var(--halo)}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.86}
+textarea{resize:none;user-select:text;line-height:1.65}
+/* Use Chromium's in-page picker throughout Lens, including dynamically loaded models. */
+select,select::picker(select){appearance:base-select}
+select{
+  cursor:pointer;white-space:nowrap;text-overflow:ellipsis;padding-right:29px;
+  overflow:hidden;position:relative;color:var(--ink);font-weight:400
+}
+select::picker-icon{
+  content:"";position:absolute;right:11px;top:50%;width:6px;height:6px;
+  border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-75%) rotate(45deg)
+}
+select:hover:not(:disabled){border-color:var(--edge);background:var(--sub)}
+select:disabled{cursor:default;color:var(--muted)}
+select:open{border-color:var(--focus);box-shadow:var(--halo)}
+select:open::picker-icon{border-color:var(--accent);transform:translateY(-25%) rotate(225deg)}
+select::picker(select){
+  box-sizing:border-box;min-width:max(166px,anchor-size(width));max-width:min(420px,calc(100vw - 64px));
+  width:max-content;max-height:min(316px,60vh);margin-block:5px;overflow:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 35%,transparent) transparent;
+  border:1px solid var(--edge);border-radius:13px;padding:5px;background:var(--surface);color:var(--ink);
+  box-shadow:0 2px 5px #11162b0a,0 10px 28px #11162b1c;scroll-padding:5px;
+  font:400 13px/1.5 "Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif;
+  -webkit-app-region:no-drag
+}
+:root[data-theme="dark"] select::picker(select){box-shadow:0 3px 8px #0003,0 12px 32px #0005}
+select option{
+  position:relative;display:flex;align-items:center;min-height:34px;padding:7px 34px 7px 11px;
+  color:var(--secondary);background:transparent;cursor:pointer;border-radius:8px;
+  white-space:normal;overflow-wrap:anywhere;font-weight:400;line-height:1.5;outline:none
+}
+select option+option{margin-top:2px}
+select .model-id{display:block;font-size:11.5px;color:var(--muted);font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+select selectedcontent .model-id{display:none}
+select option .model-option{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+/* Chromium clones option children into selectedcontent. Reserve a real
+   separate column for the chevron even when a model ID has no spaces. */
+select:has(>button.model-display){display:grid;grid-template-columns:minmax(0,1fr) 9px;align-items:center;column-gap:9px;padding-right:10px}
+select:has(>button.model-display)::picker-icon{position:static;justify-self:center;transform:translateY(-2px) rotate(45deg)}
+select:has(>button.model-display):open::picker-icon{transform:translateY(2px) rotate(225deg)}
+select>button.model-display{all:unset!important;display:block!important;min-width:0!important;max-width:100%!important;pointer-events:none!important}
+select selectedcontent,select selectedcontent .model-option{display:block;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;text-align:left}
+.model-resolved{color:var(--muted);font-size:.94em}
+select option:enabled:hover{background:var(--sub);color:var(--ink)}
+select option:checked,select option:checked:enabled:hover{color:var(--accent);background:var(--tint);font-weight:600}
+select option:focus-visible{outline:1.5px solid var(--focus);outline-offset:-2px}
+select option:disabled{color:var(--muted);cursor:default}
+select option::checkmark{
+  content:"";position:absolute;right:15px;top:50%;width:5px;height:10px;
+  border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:translateY(-62%) rotate(45deg)
+}
+img,svg,.api-ico{display:block;flex-shrink:0;object-fit:contain}
+:root[data-theme="dark"] :is(img.openai,img.opencode,img.kimi-color){filter:invert(1)}
+.api-ico{color:var(--good)}
+.row,.between{display:flex;align-items:center;gap:8px;min-width:0}
+.between{justify-content:space-between}
+.spacer{flex:1}
+.clip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.muted,small{color:var(--muted)}
+small{font-size:12px}
+.vline,.model-divider{width:1px;height:16px;background:var(--line);flex:none;margin:0 4px}
+.model-divider{height:12px;margin:0 1px}
+[hidden]{display:none!important}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--surface);padding:9px 15px;border-radius:11px;font-size:13px;box-shadow:var(--lift);width:max-content;max-width:90%;z-index:20;pointer-events:none}
+.rail{display:flex;align-items:center;gap:2px;border-radius:11px;color:var(--ink);background:var(--surface);border:1px solid var(--edge);padding:4px;box-shadow:var(--lift);width:max-content}
+.rail button{gap:5px;font-size:13px;min-height:30px;padding:0 8px;line-height:1.35;border-radius:7px;font-weight:500;color:var(--ink)}
+.rail .action-label{max-width:5em;line-height:1.5}
+.rail .ib{padding:0;min-height:30px;color:var(--muted)}
+.rail button>svg{color:var(--secondary)}
+.rail button[aria-expanded=true] svg{color:inherit}
+.rail .vline{height:15px;margin-inline:4px}
+.rail button:hover:not(:disabled),.rail button[aria-expanded=true]{background:var(--tint);color:var(--accent)}
+.rail button:hover:not(:disabled) svg{color:inherit}
+.rail .source{gap:5px;padding:0 6px}
+.rail .source svg:last-child{color:var(--muted)}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 26%,transparent);border-radius:12px}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--muted) 48%,transparent)}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(forced-colors:active){
+  select::picker(select){border-color:ButtonText}
+  select option:checked{color:HighlightText;background:Highlight;forced-color-adjust:none}
+  select option:focus-visible{outline-color:Highlight}
+}
+.kind-api{--kind-color:var(--good);--kind-bg:var(--fresh)}
+.kind-agent{--kind-color:var(--accent);--kind-bg:var(--tint)}
+.kind-web{--kind-color:var(--secondary);--kind-bg:var(--sub)}
+small.kind-badge{font-size:10.5px;letter-spacing:.15px;color:var(--kind-color);background:var(--kind-bg);padding:1.5px 6px;line-height:1.55;font-weight:600;border-radius:6px;flex:none}
+/* Keep action colours stable after the user reorders the toolbar. */
+:where([data-do$=":translate"],[data-tool=translate]){--tone:var(--accent)}
+:where([data-do$=":ask"],[data-tool=ask]){--tone:var(--good)}
+:where([data-do$=":summary"],[data-tool=summary]){--tone:light-dark(#3368b3,#92baff)}
+:where([data-do$=":explain"],[data-tool=explain]){--tone:light-dark(#a15f22,#edba81)}
+:where([data-do$=":todo"],[data-tool=todo]){--tone:var(--good)}
+:where([data-do$=":rewrite"],[data-tool=rewrite]){--tone:light-dark(#8955bb,#c7a1ff)}
+body .home-actions button[data-do^="draft:"]>svg{color:var(--secondary);stroke-width:1.75}
+.rail button>svg:not(.logo){stroke-width:1.75}
+.rail button:not(.source):not(.ib)>svg{color:var(--secondary)}
+.rail button:not(.source):hover:not(:disabled)>svg,.rail button[aria-expanded=true]:not(.source)>svg{color:var(--accent)}
+.rail button:not(.source):hover:not(:disabled),.rail button[aria-expanded=true]{background:var(--tint);color:var(--strong)}
+.rail button.source{color:var(--secondary)}
+.rail button.source:hover:not(:disabled),.rail button.source[aria-expanded=true]{color:var(--strong)}
+body .recent-row .recent-glyph,body .tool-order .tool-group [data-tool] .prompt-icon{color:var(--tone,var(--secondary));background:color-mix(in srgb,currentColor 10%,var(--surface))}

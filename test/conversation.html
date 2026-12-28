@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>本地会话测试</title>
+<div data-testid="profile-button">示例用户</div>
+<button id="new">新建对话</button>
+<div id="messages"></div>
+<textarea name="prompt" id="chat-input"></textarea>
+<button id="send" data-testid="send-button">发送</button>
+<script>
+const $=s=>document.querySelector(s);
+const archive=()=>JSON.parse(localStorage.archive||'{}');
+let current=location.pathname;
+if(current==='/'&&localStorage.reopen)current=localStorage.reopen;
+function draw(){
+  $('#messages').replaceChildren();
+  for(const question of archive()[current]||[]){
+    for(const role of ['user','assistant']){
+      const el=document.createElement('div');
+      el.dataset.messageRole=role;
+      el.textContent=role==='user'?question:'收到 '+question;
+      $('#messages').appendChild(el);
+    }
+  }
+}
+draw();
+$('#new').onclick=()=>{
+  current='/';history.replaceState({},'',current);draw();
+};
+$('#send').onclick=()=>{
+  const all=archive();
+  if(!all[current]){
+    current='/c/example-'+(Object.keys(all).length+1);
+    history.replaceState({},'',current);
+    all[current]=[];
+  }
+  all[current].push($('textarea').value);
+  $('textarea').value='';
+  localStorage.archive=JSON.stringify(all);
+  draw();
+};
+</script>

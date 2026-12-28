@@ -1,0 +1,31 @@
+{
+  "name": "kiteway-lens",
+  "productName": "Kiteway Lens",
+  "version": "1.17.0",
+  "description": "Translate, explain and compare AI answers from selected text on your desktop.",
+  "repository": "github:1181110317/kiteway-lens",
+  "author": "Kiteway Studio contributors",
+  "license": "ISC",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node scripts.cjs start",
+    "build": "node scripts.cjs build",
+    "test": "node --test test/*.test.cjs",
+    "test:ui": "node scripts.cjs test",
+    "test:layout": "node scripts.cjs layout",
+    "test:toolbar": "node scripts.cjs toolbar",
+    "test:sessions": "node scripts.cjs sessions",
+    "test:stability": "node scripts.cjs stability"
+  },
+  "dependencies": {
+    "selection-hook": "2.1.2"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.1",
+    "lucide-static": "1.84.0",
+    "markdown-it": "15.0.3"
+  }
+}
