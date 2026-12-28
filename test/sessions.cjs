@@ -5,6 +5,10 @@ const assert=require('node:assert/strict');
 const {setTimeout:delay}=require('node:timers/promises');
 const dir=process.env.LENS_TEST_SESSION_DIR||fs.mkdtempSync(path.join(os.tmpdir(),'lens-threads-'));
 app.setPath('userData',dir);
+// Other windows on the test desktop may cover the embedded fixture. Keep
+// Chromium's native occlusion detector out of this synthetic visibility test.
+// The test below still exercises hidden documents, lock, hide and restore.
+if(process.platform==='win32')app.commandLine.appendSwitch('disable-features','CalculateNativeWinOcclusion');
 const {start}=require('../main.cjs');
 async function run(){
   await app.whenReady();
