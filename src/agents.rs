@@ -60,6 +60,9 @@ pub struct Agents {
     pub chosen: Vec<String>,
 }
 impl Agents {
+    pub fn idle(&self) -> bool {
+        self.sessions.is_empty()
+    }
     pub fn close(&mut self, id: &str) {
         self.sessions.remove(id);
     }

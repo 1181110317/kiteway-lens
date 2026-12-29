@@ -6,6 +6,8 @@
   try{
     await wait(600);
     check(document.querySelector('#draft'),'Home is missing');
+    check((await window.__testToolbar('check')).panel,'Home WebView window is hidden');
+    log('PASS visible native panel');
     const s=await call('state');
     log('home '+s.locale+' '+s.providers.length);
     await call('patch',{locale:'en'});
@@ -26,10 +28,13 @@
       }
       throw Error('Toolbar timeout');
     };
-    window.__lensNative({event:'selection',data:{serial:0,programName:'example.exe',text:'Selection'}});
+    await window.__testToolbar('smokeSelect');
     await until(async()=>(await window.__testToolbar('check')).bar);
     ipc('testToolbar','menu');
     await until(async()=>(await window.__testToolbar('check')).menu);
+    const current=await window.__testToolbar('switch');
+    check(current.model===s.primary&&!current.menu&&current.bar,'Model switch');
+    check((await window.__testToolbar('more')).menu,'More actions');
     ipc('testToolbar','done');
     await call('patch',{enabled:false});
     log('PASS toolbar and menu');

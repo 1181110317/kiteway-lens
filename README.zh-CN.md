@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文** · [所有版本](https://github.com/1181110317/kiteway-lens/releases)
 
-**Rust + WebView2** · Windows x64 · v2.0.1 · [免安装版 · 544 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.0.1/Kiteway-Lens-2.0.1-x64-Portable.exe) · [安装版 · 545 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.0.1/Kiteway-Lens-2.0.1-x64-Setup.exe)
+**Rust + WebView2** · Windows x64 · v2.1.0 · [免安装版 · 565 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.1.0/Kiteway-Lens-2.1.0-x64-Portable.exe) · [安装版 · 566 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.1.0/Kiteway-Lens-2.1.0-x64-Setup.exe)
 
 **拾句是一款桌面 AI 划词助手。** 在浏览器、PDF 阅读器或编辑器里选中文字，就能提问、解释、继续追问，或并排比较最多三个模型的回答。还可以总结笔记、提取待办、润色草稿、翻译和自定义操作。
 
-[2.0.0 免安装版](https://github.com/1181110317/kiteway-lens/releases/tag/v2.0.0) 为 **553 KiB**，2.0.1 进一步缩小到 **544 KiB**。这里的大小指压缩下载体积，不含系统 WebView2 运行时。
+划词工具栏和模型菜单由 Rust 原生绘制。主窗口收起到托盘约 5 秒后，空闲时会释放 WebView2。正在生成回答、打开网页或编辑设置时，拾句会保留所需的窗口。默认情况下，再次打开可接着编辑草稿或追问。
 
 <p align="center">
   <img src="guide/zh-CN/home.png" width="49%" alt="拾句首页和划词工具栏">
@@ -34,6 +34,8 @@
 
 **从 1.x 升级**　Rust 版使用独立的 Windows 数据目录，需要重新配置服务并登录网页。旧版配置保持原样。
 
+2.1.0 免安装版为 **565 KiB**，[2.0.0 免安装版](https://github.com/1181110317/kiteway-lens/releases/tag/v2.0.0) 为 **553 KiB**。均为压缩下载体积，不含系统 WebView2 运行时。
+
 ## 在 Windows 上编译 Rust 版
 
 准备 Windows x64、Git、Node.js 24（含 npm）和稳定版 Rust。桌面主程序用 Rust 编写，Cargo 通过 `build.rs` 将 HTML、CSS、JavaScript 和图标嵌入程序。用户运行成品时无需安装 Node.js。
@@ -48,10 +50,10 @@ git clone https://github.com/1181110317/kiteway-lens.git
 cd kiteway-lens
 npm.cmd ci
 npm.cmd run build:rust
-& ".\dist\2.0.1\app\Kiteway Lens.exe"
+& ".\dist\2.1.0\app\Kiteway Lens.exe"
 ```
 
-`build:rust` 会执行 `cargo build --release --locked`，并把运行所需文件放在 `dist/2.0.1/app/`。移动时请保留整个目录。开发时用 `npm.cmd start` 即可编译并启动。
+`build:rust` 会执行 `cargo build --release --locked`，并把运行所需文件放在 `dist/2.1.0/app/`。移动时请保留整个目录。开发时用 `npm.cmd start` 即可编译并启动。
 
 <details>
 <summary>直接使用 Cargo、打包与测试</summary>
@@ -69,9 +71,9 @@ cargo test --release --locked
 npm.cmd run build
 ```
 
-在 `dist/2.0.1/` 下可以找到 `*-Portable.exe` 和 `*-Setup.exe`。用 `npm.cmd test` 运行 JavaScript 测试，`npm.cmd run test:native` 测试桌面功能，`npm.cmd run bench:native` 测量 CPU、内存和工具栏耗时。后两项使用独立配置、模拟选词和本机测试接口，请依次运行。
+在 `dist/2.1.0/` 下可以找到 `*-Portable.exe` 和 `*-Setup.exe`。用 `npm.cmd test` 运行 JavaScript 测试，`npm.cmd run test:native` 测试桌面功能，`npm.cmd run bench:native` 测量 CPU、内存和工具栏耗时。后两项使用独立配置、模拟选词和本机测试接口，请依次运行。
 
-性能测试统计拾句和它启动的 WebView2 子进程。`PrivateWorkingSetMiB` 表示实际驻留的私有内存，`CPUPercent` 表示每个场景采样 5.5 秒期间的平均整机 CPU 占比。流式测试连续发送 300 段文字，真实网页和本地模型推理可能产生额外开销。
+性能测试统计拾句和它启动的 WebView2 子进程。`PrivateWorkingSetMiB` 表示实际驻留的私有内存，`CPUPercent` 表示每个场景采样 5.5 秒期间的平均整机 CPU 占比。流式测试连续发送 300 段文字，真实网页和本地模型推理可能产生额外开销。 工具栏计时从取得选中文本开始。测试还会报告 20 次模型切换耗时的中位数和第 95 百分位数，以及正在回答时重新打开窗口的耗时。WebView2 释放后，重新打开回答页会先显示原生加载提示。测试会检查实际窗口是否可见，并验证恢复后的草稿、会话历史和追问上下文。
 
 </details>
 

@@ -1,5 +1,5 @@
 const {normalize,check,snapshot,promptFor,webModeFor,webSites,siteAddress,allowsWebSend,selectText}=load('core.cjs');
-const {programNames,inScope,isBrowser}=load('scope.cjs');
+const {programNames,nativeFilter,browserPrograms}=load('scope.cjs');
 const {createStore}=load('store.cjs');
 const {createRecents,agentQuestion}=load('recent.cjs');
 const {messagesFor,complete,catalog,detectLocal}=load('api.cjs');
@@ -21,19 +21,38 @@ function state(){
 }
 // Keep prompts, catalog entries, executable paths and service configuration in
 // the main panel. A selection event should only carry what the toolbar paints.
+const bitmaps=new Map();
+async function prepareLogos(s){
+  const custom=s.providers.filter(p=>p.custom&&p.icon);
+  for(const id of bitmaps.keys())if(!custom.some(p=>p.id===id))bitmaps.delete(id);
+  await Promise.all(custom.map(async p=>{
+    if(bitmaps.get(p.id)?.src===p.icon)return;
+    bitmaps.delete(p.id);
+    try{
+      const img=new Image();img.src=p.icon;await img.decode();
+      const canvas=new OffscreenCanvas(32,32),ctx=canvas.getContext('2d');
+      ctx.drawImage(img,0,0,32,32);
+      const bytes=ctx.getImageData(0,0,32,32).data;
+      for(let j=0;j<bytes.length;j+=4){
+        const a=bytes[j+3]/255,r=bytes[j];
+        bytes[j]=bytes[j+2]*a;bytes[j+1]*=a;bytes[j+2]=r*a;
+      }
+      bitmaps.set(p.id,{src:p.icon,bitmap:Array.from(bytes)});
+    }catch{} // Unreadable icons use the native globe.
+  }));
+}
 function toolbarState(s){
   const {primary,locale,theme,size,labels,duration,webChats,revision}=s;
   const actions=s.actions.map(({id,icon,name})=>({id,icon,name}));
-  const providers=s.providers.map(({id,name,kind,logo,icon,custom,model,effort,home,webMode,
-    autoSend,account,accountOpen,status})=>({id,name,kind,logo,icon,custom,model,effort,home,webMode,
-    autoSend,account,accountOpen,status}));
-  const sites=Object.fromEntries(providers.filter(p=>s.sites[p.id]?.remembered).map(p=>[p.id,{remembered:true}]));
-  return {primary,locale,theme,size,labels,duration,webChats,revision,actions,providers,sites};
+  const providers=s.providers.map(({id,name,kind,logo,model,effort,webMode,autoSend,account})=>
+    ({id,name,kind,logo,bitmap:bitmaps.get(id)?.bitmap,model,effort,webMode,autoSend,account}));
+  const dark=theme==='dark'||theme==='system'&&matchMedia('(prefers-color-scheme: dark)').matches;
+  return {primary,locale,theme,dark,size,labels,duration,webChats,revision,actions,providers};
 }
 function broadcast(){
   revision++;const current=state();
   deliver('state',current);
-  if(selection)post('relay',{to:'bar',event:'state',data:toolbarState(current)});
+  post('toolbarState',toolbarState(current));
 }
 function save(){
   return native('save',{config:cfg(),history:cfg().recentMode==='disk'?files.get('recent.bin')||null:null,
@@ -41,7 +60,10 @@ function save(){
 }
 async function syncSettings(){
   const c=cfg();
-  shortcutBound=await native('configure',{locale:c.locale,shortcut:c.shortcut,enabled:c.enabled,clear:c.clearOnClose});
+  await prepareLogos(state());
+  shortcutBound=await native('configure',{locale:c.locale,shortcut:c.shortcut,enabled:c.enabled,clear:c.clearOnClose,
+    scope:nativeFilter(c,'keys'),browsers:browserPrograms(c),minimum:c.min,
+    fallback:c.fallback,browserFallback:c.browserFallback});
   broadcast();
 }
 function resetJobs(id){

@@ -100,6 +100,9 @@ fn key(d: &Value) -> String {
     )
 }
 impl Sites {
+    pub fn idle(&self) -> bool {
+        self.pages.is_empty()
+    }
     fn show(&mut self, panel: HWND, dir: &std::path::Path, d: &Value) -> Result<()> {
         let id = strval(d, "id");
         let login = d["login"] == true;
@@ -194,10 +197,6 @@ impl Sites {
             let p = |k: &str| (as_int(d, k).max(0) as f64 * factor).round() as i32;
             let bounds = eval_rect(p("x"), p("y"), p("width"), p("height"));
             let _ = page.view.set_bounds(bounds);
-            if !page.visible {
-                let _ = page.view.set_visible(true);
-                page.rendering = true;
-            }
             page.visible = true;
             page.render(unsafe { IsWindowVisible(panel) != 0 && IsIconic(panel) == 0 });
         }
@@ -214,7 +213,6 @@ impl Sites {
         let mut shown = vec![];
         for (id, p) in &mut self.pages {
             if p.parent == panel && p.visible && !slots.iter().any(|s| s["id"] == *id) {
-                let _ = p.view.set_visible(false);
                 p.visible = false;
                 p.render(false);
             }

@@ -358,6 +358,13 @@ onClick(async(k,id,b)=>{
   } catch(e) {failure(e);}
 });
 window.lens.listen((kind,data)=>{
+  if(kind==='checkpoint'){
+    if($('dialog')||$('input:focus,select:focus')&&view==='settings'||
+       chat&&(busy()||chat.delivery||chat.ids.some(id=>provider(id)?.kind==='web')))return null;
+    if(view==='settings'&&$$('input,textarea').some(e=>e.value!==e.defaultValue&&e.type!=='checkbox'))return null;
+    return {view,previous,draft,preferred,settingTab,chat,serial,
+      scroll:$$('.feed,.settings-body').map(el=>el.scrollTop)};
+  }
   if(kind==='state') update(data);
   if(kind==='web-resize')queueViewport(true);
   if(kind==='clear'){
@@ -368,10 +375,18 @@ window.lens.listen((kind,data)=>{
   if(kind==='view' && data==='settings') openSettings();
   if(kind==='view' && data==='history')showHistory().catch(failure);
   if(kind==='maximized'&&expanded!==data){expanded=data;syncHeader();}
+  if(kind==='action-error')note(data);
   if(kind==='begin'){
     closeModal(false);
-    beginChat(data).then(()=>call('present',data.presentation)).catch(errorNote);
+    beginChat(data).catch(errorNote).then(()=>call('present',data.presentation)).catch(errorNote);
   }
   if(kind==='chunk') receive(data);
 });
-call('state').then(state=>{update(state);render();}).catch(errorNote);
+call('state').then(state=>{
+  update(state);
+  const memory=window.lens.resume?.();
+  if(memory)({view,previous,draft,preferred,settingTab,chat,serial}=memory);
+  render();
+  if(memory)$$('.feed,.settings-body').forEach((el,i)=>{el.scrollTop=memory.scroll[i]||0;});
+  window.lens.mounted?.();
+}).catch(e=>{errorNote(e);window.lens.mounted?.();});

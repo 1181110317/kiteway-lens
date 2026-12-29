@@ -9,60 +9,39 @@ use std::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use wry::{WebContext, WebView};
+
 struct Surface {
     view: WebView,
-    hwnd: HWND,
+    _context: WebContext,
     ready: bool,
-    deferred: Option<Value>,
     rendering: bool,
 }
 impl Surface {
-    fn new(hwnd: HWND, name: &'static str, context: &mut WebContext) -> Result<Self> {
-        let view = local(hwnd, name, context)?;
-        trace(name);
+    fn new(hwnd: HWND, dir: &std::path::Path, instance: u64) -> Result<Self> {
+        let mut context = WebContext::new(Some(dir.join("interface")));
+        let view = local(hwnd, "panel", &mut context, instance)?;
+        trace("panel");
         Ok(Self {
-            hwnd,
             view,
+            _context: context,
             ready: false,
-            deferred: None,
             rendering: false,
         })
-    }
-    fn rendering(&mut self, active: bool) {
-        if self.rendering != active {
-            self.rendering = active;
-            set_rendering(&self.view, active);
-        }
     }
     fn post(&self, v: Value) {
         let _ = self
             .view
             .evaluate_script(&format!("window.__lensNative&&window.__lensNative({v})"));
     }
-    fn send(&mut self, event: &str, data: Value) {
-        let msg = json!({"event":event,"data":data});
-        if self.ready {
-            self.post(msg)
-        } else if event != "state" || self.deferred.is_none() {
-            self.deferred = Some(msg)
-        }
-    }
-    fn available(&mut self) {
-        self.ready = true;
-        if let Some(msg) = self.deferred.take() {
-            self.post(msg)
-        }
-    }
-    fn hide(&mut self) {
-        self.rendering(false);
-        unsafe {
-            ShowWindow(self.hwnd, SW_HIDE);
-        }
-    }
 }
 pub struct App {
-    views: HashMap<&'static str, Surface>,
-    context: WebContext,
+    view: Option<Surface>,
+    instance: u64,
+    wanted: bool,
+    pending: Option<(&'static str, Value)>,
+    checkpoint: Option<String>,
+    ticket: u64,
+    park_at: Option<Instant>,
     sites: sites::Sites,
     agents: agents::Agents,
     panel: HWND,
@@ -77,159 +56,377 @@ pub struct App {
     listening: bool,
     polling: bool,
     timer: u32,
-    release_at: Option<Instant>,
-    warm_bar: bool,
-    warm_menu: bool,
     toolbar_state: Value,
+    selection: String,
+    current: String,
+    menu_kind: String,
+    browser: bool,
+    fresh: bool,
     from: Option<POINT>,
     point: POINT,
     last_click: Instant,
-    rail: Option<Value>,
-    epoch: u64,
     hover: bool,
     expires: Instant,
-    delay: u64,
     scan: Instant,
     locked: bool,
+    #[cfg(feature = "smoke")]
     started: Instant,
 }
 impl App {
     pub fn new(panel: HWND, dir: PathBuf) -> Result<Self> {
         let bar = window("Lens Toolbar", "bar", 500, 44)?;
         let menu = window("Lens Menu", "menu", 320, 280)?;
-        let mut context = WebContext::new(Some(dir.join("interface")));
-        let mut views = HashMap::new();
-        views.insert("panel", Surface::new(panel, "panel", &mut context)?);
+        let view = Some(Surface::new(panel, &dir, 1)?);
         let now = Instant::now();
         Ok(Self {
-            views,
-            context,
             panel,
             bar,
             menu,
             dir,
-            settings: Value::Null,
+            view,
+            instance: 1,
+            wanted: true,
+            pending: None,
+            checkpoint: None,
+            ticket: 0,
+            park_at: None,
             sites: Default::default(),
-            requests: HashMap::new(),
             agents: Default::default(),
+            settings: Value::Null,
+            requests: HashMap::new(),
             pinned: false,
             serial: 0,
             last_down: false,
             listening: false,
             polling: false,
             timer: 0,
-            release_at: None,
-            warm_bar: false,
-            warm_menu: false,
             toolbar_state: Value::Null,
+            selection: String::new(),
+            current: String::new(),
+            menu_kind: String::new(),
+            browser: false,
+            fresh: false,
             from: None,
             point: cursor(),
             last_click: now - Duration::from_secs(10),
-            rail: None,
-            epoch: 0,
             hover: false,
             expires: now,
-            delay: 10,
             scan: now,
             locked: false,
+            #[cfg(feature = "smoke")]
             started: now,
         })
     }
-    fn prepare(&mut self, name: &'static str) -> Result<()> {
-        if !self.views.contains_key(name) {
-            let h = match name {
-                "bar" => self.bar,
-                "menu" => self.menu,
-                _ => return Err("Unknown surface".into()),
-            };
-            self.views
-                .insert(name, Surface::new(h, name, &mut self.context)?);
-        }
-        Ok(())
-    }
-    fn hide(&mut self, name: &str) {
-        if let Some(view) = self.views.get_mut(name) {
-            view.hide();
-        }
-    }
-    fn send(&mut self, name: &str, event: &str, d: Value) {
-        if let Some(view) = self.views.get_mut(name) {
-            view.send(event, d);
-        }
-    }
-    fn dismiss(&mut self) {
-        self.rail = None;
-        self.warm_menu = false;
-        self.toolbar_state = Value::Null;
-        self.hover = false;
-        self.epoch += 1;
-        self.hide("menu");
-        self.hide("bar");
-        if self.views.contains_key("menu")
-            || self.views.contains_key("bar") && (self.settings["enabled"] != true || self.locked)
-        {
-            // Keep the menu hot between consecutive selections.
-            let seconds = if self.settings["enabled"] == true && !self.locked {
-                45
-            } else {
-                2
-            };
-            self.release_at = Some(Instant::now() + Duration::from_secs(seconds));
+    fn send(&self, event: &str, data: Value) {
+        if let Some(v) = &self.view {
+            v.post(json!({"event":event,"data":data}));
         }
     }
     fn panel_rendering(&mut self, active: bool) {
-        if let Some(v) = self.views.get_mut("panel") {
-            if v.rendering != active {
-                v.rendering(active);
-                v.send("visibility", json!(active));
-            }
+        if let Some(v) = self
+            .view
+            .as_mut()
+            .filter(|v| v.ready && v.rendering != active)
+        {
+            v.rendering = active;
+            set_rendering(&v.view, active);
+            self.send("visibility", json!(active));
         }
         self.sites.set_active(self.panel, active);
     }
     fn close_panel(&mut self) {
         self.dismiss();
+        self.ticket += 1;
+        self.wanted = false;
+        self.pending = None;
         self.panel_rendering(false);
-        self.hide("panel");
+        unsafe {
+            ShowWindow(self.panel, SW_HIDE);
+        }
         if self.settings["clear"] == true {
+            self.checkpoint = None;
             self.sites.clear();
             self.agents.clear();
-            self.send("panel", "clear", Value::Null);
+            self.send("clear", Value::Null);
+        }
+        self.park_at = self
+            .view
+            .as_ref()
+            .map(|_| Instant::now() + Duration::from_secs(5));
+    }
+    fn idle(&self) -> bool {
+        !self.wanted
+            && self.pending.is_none()
+            && self.requests.is_empty()
+            && self.agents.idle()
+            && self.sites.idle()
+            && !toolbar::visible(self.panel)
+            && self.view.as_ref().is_some_and(|v| v.ready)
+    }
+    fn resume(&mut self, event: Option<(&'static str, Value)>) {
+        if self.locked {
+            return;
+        }
+        self.ticket += 1;
+        self.park_at = None;
+        self.wanted = true;
+        if let Some(msg) = event {
+            self.pending = Some(msg);
+        }
+        if self.view.is_none() {
+            self.instance += 1;
+            let action = self.pending.as_ref().map(|(_, d)| &d["data"]);
+            toolbar::loading(self.panel, &self.toolbar_state, action);
+            unhide(self.panel);
+            unsafe {
+                UpdateWindow(self.panel);
+            }
+            trace("native window painted");
+            match Surface::new(self.panel, &self.dir, self.instance) {
+                Ok(view) => self.view = Some(view),
+                Err(e) => {
+                    self.pending = None;
+                    self.wanted = false;
+                    toolbar::forget(self.panel);
+                    unsafe {
+                        ShowWindow(self.panel, SW_HIDE);
+                        MessageBoxW(
+                            null_mut(),
+                            wide(&e).as_ptr(),
+                            wide("Kiteway Lens").as_ptr(),
+                            MB_ICONERROR,
+                        );
+                    }
+                }
+            }
+        } else if self.view.as_ref().is_some_and(|v| v.ready) {
+            self.present();
+        }
+    }
+    fn present(&mut self) {
+        if !self.wanted || self.locked {
+            return;
+        }
+        // Keep the small native preview until the requested answer is laid
+        // out. The renderer replies with "show" after mounting the chat.
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(name, d)| *name == "action" && d["cmd"] == "begin")
+        {
+            if let Some((event, data)) = self.pending.take() {
+                self.send(event, data);
+            }
+            return;
+        }
+        self.panel_rendering(true);
+        toolbar::forget(self.panel);
+        unhide(self.panel);
+        if let Some((event, data)) = self.pending.take() {
+            self.send(event, data);
         }
     }
     fn open(&mut self) {
-        self.panel_rendering(true);
-        unhide(self.panel);
+        self.resume(None)
     }
-    // No periodic wakeups on an idle desktop. Poll only when the OS declines
-    // mouse registration, e.g. in a remote desktop session.
+    fn change_preference(&mut self, key: &str, value: Value) -> Result<()> {
+        // When asleep, update only the requested preference in the latest
+        // encrypted file. Don't reload a browser to star a model or toggle capture.
+        if self.view.is_some() {
+            self.ticket += 1;
+            if key == "enabled" {
+                self.send("toggleSelection", Value::Null);
+            } else {
+                self.send("action", json!({"cmd":"primary","data":value}));
+            }
+        } else {
+            let mut profile = storage::read(&self.dir)?;
+            profile["config"][key] = value.clone();
+            storage::save(&self.dir, &profile)?;
+            if key == "enabled" {
+                self.settings[key] = value;
+            } else {
+                self.toolbar_state[key] = value;
+            }
+        }
+        Ok(())
+    }
+    fn refresh_expiry(&mut self) {
+        self.expires = Instant::now()
+            + Duration::from_secs(
+                self.toolbar_state["duration"]
+                    .as_u64()
+                    .unwrap_or(10)
+                    .min(120),
+            );
+    }
+    fn dismiss(&mut self) {
+        self.selection.clear();
+        self.current.clear();
+        self.menu_kind.clear();
+        self.hover = false;
+        toolbar::hide(self.menu);
+        toolbar::hide(self.bar);
+    }
+    fn paint_tools(&mut self) {
+        if self.selection.is_empty() {
+            return;
+        }
+        toolbar::draw_bar(
+            self.bar,
+            self.point,
+            &self.toolbar_state,
+            &self.current,
+            &self.menu_kind,
+            self.browser,
+        );
+        if self.menu_kind.is_empty() {
+            toolbar::hide(self.menu);
+        } else {
+            toolbar::draw_menu(
+                self.menu,
+                self.bar,
+                &self.toolbar_state,
+                &self.current,
+                &self.menu_kind,
+                self.fresh,
+            );
+        }
+        self.refresh_expiry();
+    }
+    fn offer(&mut self, d: &Value) {
+        if d["serial"] != self.serial || self.locked || !resident::candidate(&self.settings, d) {
+            return;
+        }
+        let id = strval(&self.toolbar_state, "primary");
+        if id.is_empty() {
+            return;
+        }
+        self.current = id.to_owned();
+        self.selection = strval(d, "text").trim().to_owned();
+        self.fresh = false;
+        self.menu_kind.clear();
+        self.hover = false;
+        self.browser = resident::browser(&self.settings, strval(d, "programName"));
+        trace("selection accepted");
+        self.paint_tools();
+    }
+    fn tool(&mut self, op: &str) {
+        if self.locked || self.selection.is_empty() {
+            return;
+        }
+        let (cmd, id) = op.split_once(':').unwrap_or((op, ""));
+        match cmd {
+            "models" | "more" => {
+                self.menu_kind = if self.menu_kind == cmd {
+                    String::new()
+                } else {
+                    cmd.to_owned()
+                };
+                self.paint_tools();
+            }
+            "fresh" => {
+                self.fresh = !self.fresh;
+                self.paint_tools();
+            }
+            "star" | "use" => {
+                if !self.toolbar_state["providers"]
+                    .as_array()
+                    .is_some_and(|list| list.iter().any(|p| p["id"] == id))
+                {
+                    return;
+                }
+                if cmd == "star" {
+                    if let Err(error) = self.change_preference("primary", json!(id)) {
+                        unsafe {
+                            MessageBoxW(
+                                self.panel,
+                                wide(&error).as_ptr(),
+                                wide("Kiteway Lens").as_ptr(),
+                                MB_ICONERROR,
+                            );
+                        }
+                        return;
+                    }
+                }
+                self.current = id.to_owned();
+                self.fresh = false;
+                self.menu_kind.clear();
+                self.paint_tools();
+            }
+            "copy" => {
+                if unsafe { selection::copy(self.panel, &self.selection) } {
+                    self.dismiss();
+                }
+            }
+            "settings" | "edit" => {
+                self.dismiss();
+                let command = if cmd == "settings" {
+                    "settings"
+                } else {
+                    "configureAction"
+                };
+                self.resume(Some(("action", json!({"cmd":command,"data":id}))));
+            }
+            "go" | "compare" => {
+                let data = json!({"text":self.selection,"action":if id.is_empty(){"ask"}else{id},
+                    "compare":cmd=="compare","provider":self.current,"fresh":self.fresh});
+                self.dismiss();
+                self.position_for_answer();
+                trace("answer requested");
+                self.resume(Some(("action", json!({"cmd":"begin","data":data}))));
+            }
+            "dismiss" => self.dismiss(),
+            _ => (),
+        }
+    }
+    fn position_for_answer(&self) {
+        if unsafe { IsWindowVisible(self.panel) != 0 || IsZoomed(self.panel) != 0 } {
+            return;
+        }
+        let a = work_area(self.point);
+        let factor = scale(self.panel);
+        let w = ((742. * factor) as i32).min(a.right - a.left);
+        let h = ((674. * factor) as i32).min(a.bottom - a.top);
+        let x = (self.point.x - w / 3).clamp(a.left, a.right - w);
+        let y = (self.point.y + 18).clamp(a.top, a.bottom - h);
+        unsafe {
+            SetWindowPos(
+                self.panel,
+                null_mut(),
+                x,
+                y,
+                w,
+                h,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
     pub fn schedule(&mut self) {
         let enabled = self.settings["enabled"] == true && !self.locked;
         if enabled != self.listening {
             self.last_down = false;
             self.from = None;
             if enabled {
-                self.polling = !cfg!(feature = "smoke")
-                    && (unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
-                        || !watch_buttons(self.panel, true));
-                self.warm_bar = !self.views.contains_key("bar");
+                self.polling = unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+                    || !watch_buttons(self.panel, true);
             } else {
-                if !self.polling && !cfg!(feature = "smoke") {
+                if !self.polling {
                     watch_buttons(self.panel, false);
                 }
                 self.polling = false;
-                self.warm_bar = false;
+                self.dismiss();
             }
             self.listening = enabled;
         }
-        let expiring = self.rail.is_some()
-            && self.delay > 0
+        let expiring = !self.selection.is_empty()
+            && self.toolbar_state["duration"] != 0
             && !self.hover
-            && unsafe { IsWindowVisible(self.menu) == 0 };
+            && self.menu_kind.is_empty();
         let ms = timer_period(
             self.polling,
-            self.warm_bar || self.warm_menu,
             expiring,
-            self.release_at.is_some() || self.sites.needs_scan() || cfg!(feature = "smoke"),
+            self.park_at.is_some() || self.sites.needs_scan() || cfg!(feature = "smoke"),
         );
         if self.timer != ms {
             unsafe {
@@ -245,43 +442,36 @@ impl App {
     }
     pub fn tick(&mut self) {
         let now = Instant::now();
-        if cfg!(feature = "smoke") && self.started.elapsed() > Duration::from_secs(90) {
+        #[cfg(feature = "smoke")]
+        if self.started.elapsed() > Duration::from_secs(150) {
             trace("timeout");
             unsafe { PostQuitMessage(1) };
             return;
-        }
-        if self.warm_bar {
-            self.warm_bar = false;
-            let _ = self.prepare("bar");
-        }
-        if self.warm_menu {
-            self.warm_menu = false;
-            let _ = self.prepare("menu");
-        }
-        if self.release_at.is_some_and(|deadline| now >= deadline) && self.rail.is_none() {
-            self.release_at = None;
-            self.views.remove("menu");
-            if !self.listening {
-                self.views.remove("bar");
-            }
         }
         if now.duration_since(self.scan) >= Duration::from_millis(850) {
             self.sites.scan();
             self.scan = now;
         }
+        if self.park_at.is_some_and(|t| t <= now) {
+            // Recheck after asynchronous writes / active streams. A later open
+            // invalidates the ticket before the old renderer can be released.
+            self.park_at = Some(now + Duration::from_secs(10));
+            if self.idle() && !self.locked {
+                self.send("suspend", json!(self.ticket));
+            }
+        }
         if self.locked {
             return;
         }
-        if self.rail.is_some()
-            && self.delay > 0
+        if !self.selection.is_empty()
+            && self.toolbar_state["duration"] != 0
             && !self.hover
+            && self.menu_kind.is_empty()
             && now > self.expires
-            && unsafe { IsWindowVisible(self.menu) == 0 }
         {
             self.dismiss();
-            self.send("panel", "action", json!({"cmd":"dismiss"}));
         }
-        if self.polling {
+        if self.polling && !cfg!(feature = "smoke") {
             let down = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) < 0 };
             if down != self.last_down {
                 self.button(down, cursor());
@@ -301,9 +491,8 @@ impl App {
                 return;
             }
             self.serial += 1;
-            if self.rail.is_some() {
+            if !self.selection.is_empty() {
                 self.dismiss();
-                self.send("panel", "action", json!({"cmd":"dismiss"}));
             }
             if owner != self.panel && self.settings["enabled"] == true {
                 self.from = Some(pt);
@@ -320,153 +509,28 @@ impl App {
             }
         }
     }
-    fn toolbar(&mut self, d: &Value) -> Result<()> {
-        if d["serial"] != self.serial || self.toolbar_state.is_null() || self.locked {
-            return Ok(());
-        }
-        let p = self.point;
-        let area = work_area(p);
-        let factor = scale(self.bar);
-        let px = |k: &str| (d[k].as_f64().unwrap_or(0.) * factor).ceil() as i32;
-        let w = px("w").clamp(35, (area.right - area.left).max(35));
-        let h = px("h").clamp(20, 180);
-        let x = (p.x - w / 2).clamp(area.left, area.right - w);
-        let gap = (18. * factor) as i32;
-        let y = if p.y + h + gap > area.bottom {
-            p.y - gap - h
-        } else {
-            p.y + gap
-        };
-        if self.rail.is_none() {
-            if let Some(v) = self.views.get_mut("bar") {
-                v.rendering(true);
-            }
-            place(self.bar, x, y, w, h);
-            self.warm_menu = !self.views.contains_key("menu");
-        }
-        self.rail = Some(d.clone());
-        self.epoch += 1;
-        self.expires = Instant::now() + Duration::from_secs(self.delay);
-        if strval(d, "menu").is_empty() {
-            self.hide("menu");
-            return Ok(());
-        }
-        let top = (y - area.top).max(area.bottom - y - h) - 12;
-        self.warm_menu = false;
-        self.prepare("menu")?;
-        self.send(
-            "menu",
-            "menu",
-            json!({
-                "current":d["current"],"menu":d["menu"],"fresh":d["fresh"],"epoch":self.epoch,
-                "maxHeight":((top as f64/factor)as i32).min(480),"maxWidth":340,
-                "settings":self.toolbar_state,
-            }),
-        );
-        Ok(())
-    }
-    fn menu_size(&mut self, d: &Value) {
-        if d["epoch"] != self.epoch {
-            return;
-        }
-        let Some(rail) = &self.rail else { return };
-        let r = bounds(self.bar);
-        let a = work_area(self.point);
-        let factor = scale(self.bar);
-        let px = |k: &str| (d[k].as_f64().unwrap_or(0.) * factor).ceil() as i32;
-        let w = px("width").clamp(40, (a.right - a.left).max(40));
-        let h = px("height").clamp(20, (a.bottom - a.top).max(20));
-        let gap = (6. * factor) as i32;
-        let right = r.left + (rail["anchor"].as_f64().unwrap_or(0.) * factor) as i32;
-        let x = (right - w).clamp(a.left, a.right - w);
-        let y = if r.bottom + gap + h > a.bottom {
-            r.top - gap - h
-        } else {
-            r.bottom + gap
-        };
-        if let Some(v) = self.views.get_mut("menu") {
-            v.rendering(true);
-        }
-        place(self.menu, x, y.max(a.top), w, h);
-    }
-    fn auxiliary(&mut self, sender: &str, cmd: &str, data: &Value) -> Result<Value> {
-        match (sender, cmd) {
-            ("bar", "layout") => self.toolbar(data)?,
-            ("menu", "menuSize") => self.menu_size(data),
-            ("menu", "menuCommand") if data["epoch"] == self.epoch => {
-                self.send(
-                    "bar",
-                    "menu-command",
-                    json!({"serial":self.serial,"command":data["command"],"id":data["id"]}),
-                );
-            }
-            (_, "hover") => {
-                self.hover = data == true;
-                self.expires = Instant::now() + Duration::from_secs(self.delay);
-            }
-            (_, "dismiss")
-            | ("bar", "copy" | "configureAction" | "settings" | "begin" | "primary") => {
-                if cmd != "primary" {
-                    self.dismiss();
-                }
-                if matches!(cmd, "settings" | "configureAction") {
-                    self.open();
-                }
-                if cmd == "begin"
-                    && unsafe { IsWindowVisible(self.panel) == 0 && IsZoomed(self.panel) == 0 }
-                {
-                    let a = work_area(self.point);
-                    let factor = scale(self.panel);
-                    let w = ((742. * factor) as i32).min(a.right - a.left);
-                    let h = ((674. * factor) as i32).min(a.bottom - a.top);
-                    let x = (self.point.x - w / 3).clamp(a.left, a.right - w);
-                    let y = (self.point.y + 18).clamp(a.top, a.bottom - h);
-                    unsafe {
-                        SetWindowPos(
-                            self.panel,
-                            null_mut(),
-                            x,
-                            y,
-                            w,
-                            h,
-                            SWP_NOACTIVATE | SWP_NOZORDER,
-                        );
-                    }
-                }
-                self.send("panel", "action", json!({"cmd":cmd,"data":data}));
-            }
-            _ => (),
-        }
-        Ok(Value::Null)
-    }
-    fn action(&mut self, sender: &str, cmd: &str, data: &Value, key: i64) -> Result<Option<Value>> {
+
+    fn action(&mut self, cmd: &str, data: &Value, key: i64) -> Result<Option<Value>> {
         let h = self.panel;
         if cmd == "ready" {
-            if let Some(surface) = self.views.get_mut(sender) {
-                surface.available();
-            }
-            if sender == "panel" {
-                self.open();
-                #[cfg(feature = "smoke")]
-                {
-                    let script = if std::env::var_os("LENS_BENCHMARK").is_some() {
-                        include_str!("../native/bench.js")
-                    } else {
-                        include_str!("../native/smoke.js")
-                    };
-                    let _ = self.views["panel"].view.evaluate_script(script);
+            if let Some(v) = self.view.as_mut() {
+                if v.ready {
+                    return Ok(None);
                 }
+                v.ready = true;
             }
-            return Ok(Some(Value::Null));
-        }
-        if sender != "panel" {
-            return self.auxiliary(sender, cmd, data).map(Some);
+            self.checkpoint = None;
+            self.present();
+            #[cfg(feature = "smoke")]
+            self.test_ready();
+            return Ok(None);
         }
         let id = strval(data, "id");
         let text = data.as_str().unwrap_or_default();
         let result = match cmd {
             "init" => {
                 let saved = storage::read(&self.dir)?;
+                self.agents.chosen.clear();
                 if let Some(list) = saved["config"]["agents"].as_array() {
                     for a in list {
                         let b = strval(a, "bin");
@@ -475,7 +539,7 @@ impl App {
                         }
                     }
                 }
-                json!({"saved":saved,"paths":agents::paths(),"temp":std::env::temp_dir()})
+                json!({"resume":self.checkpoint,"pinned":self.pinned,"saved":saved,"paths":agents::paths(),"temp":std::env::temp_dir()})
             }
             "save" => {
                 storage::save(&self.dir, data)?;
@@ -496,25 +560,31 @@ impl App {
                     }
                 ))
             }
-            "readRange" if data["serial"] == self.serial && !self.locked => {
-                selection::read(data.clone());
-                Value::Null
+
+            "suspended" => {
+                if self.idle() && !self.locked && data["ticket"] == self.ticket {
+                    let resume = strval(data, "value");
+                    if !resume.is_empty() && resume.len() <= 16 * 1024 * 1024 {
+                        self.checkpoint = Some(resume.to_string());
+                        self.park_at = None;
+                        self.view = None;
+                        trace("panel released");
+                        #[cfg(feature = "smoke")]
+                        self.test_parked();
+                    }
+                }
+                return Ok(None);
             }
-            "offer" if data["serial"] == self.serial && !self.locked => {
-                self.delay = data["duration"].as_u64().unwrap_or(10);
-                self.dismiss();
-                self.release_at = None;
-                self.prepare("bar")?;
+            "toolbarState" => {
                 self.toolbar_state = data.clone();
-                self.send("bar", "offer", data.clone());
-                Value::Null
-            }
-            "relay" => {
-                let target = strval(data, "to");
-                let payload = &data["data"];
-                if target == "bar" && self.rail.is_some() {
-                    self.toolbar_state = payload.clone();
-                    self.send("bar", strval(data, "event"), payload.clone());
+                if !self.selection.is_empty() {
+                    if !data["providers"]
+                        .as_array()
+                        .is_some_and(|p| p.iter().any(|i| i["id"] == self.current))
+                    {
+                        self.current = strval(data, "primary").to_owned();
+                    }
+                    self.paint_tools();
                 }
                 Value::Null
             }
@@ -651,10 +721,12 @@ impl App {
                 }
                 Value::Null
             }
-            "show" => {
+            "show" if self.wanted => {
                 self.open();
+                trace("answer visible");
                 Value::Null
             }
+            "show" => Value::Null,
             "hide" => {
                 self.close_panel();
                 Value::Null
@@ -665,59 +737,74 @@ impl App {
                 }
                 Value::Null
             }
+
             #[cfg(feature = "smoke")]
             "testLog" => {
                 trace(text);
                 Value::Null
             }
             #[cfg(feature = "smoke")]
-            "testToolbar" => {
-                if text == "menu" && self.views.contains_key("bar") {
-                    let _ = self.views["bar"].view.evaluate_script(
-                        "document.querySelector('[data-do=\"toggle:more\"]').click()",
-                    );
-                }
-                if text == "done" {
-                    self.dismiss();
-                }
-                json!({"bar":unsafe{IsWindowVisible(self.bar)!=0},"menu":unsafe{IsWindowVisible(self.menu)!=0}})
-            }
+            "testToolbar" => self.test_step(text),
             _ => return Err("Operation unavailable".into()),
         };
         Ok(Some(result))
     }
-    pub fn event(&mut self, name: &str, d: Value) {
+    pub fn event(&mut self, name: &str, mut d: Value) {
         match name {
-            "button" => self.button(
+            "button" if !cfg!(feature = "smoke") => self.button(
                 d["down"] == true,
                 POINT {
                     x: as_int(&d, "x"),
                     y: as_int(&d, "y"),
                 },
             ),
+            "button" => (),
+            "tool" => self.tool(d.as_str().unwrap_or("")),
+            "hover" => {
+                self.hover = d == true;
+                self.refresh_expiry();
+            }
+            "consider" => {
+                let exe = strval(&d, "program");
+                if !self.locked
+                    && d["serial"] == self.serial
+                    && resident::allowed(&self.settings, exe)
+                {
+                    d["fallback"] = resident::fallback(&self.settings, exe).into();
+                    selection::read(d);
+                }
+            }
+            "selection" => self.offer(&d),
+            #[cfg(feature = "smoke")]
+            "benchmark" => {
+                self.test_step(d.as_str().unwrap_or(""));
+            }
             "ipc" => {
-                let sender = strval(&d, "sender");
-                if !self.views.contains_key(sender) {
+                if self.view.is_none() || d["instance"] != self.instance || d["sender"] != "panel" {
                     return;
                 }
                 let cmd = strval(&d, "cmd");
                 let key = d["key"].as_i64().unwrap_or(0);
                 #[cfg(feature = "smoke")]
-                trace(&format!("{sender} {cmd}"));
-                let result = self.action(sender, cmd, &d["data"], key);
-                let payload = match result {
-                    Ok(Some(value)) => json!({"key":key,"data":value}),
-                    Ok(None) => return,
-                    Err(error) => {
-                        trace(&error);
-                        json!({"key":key,"error":error})
-                    }
-                };
+                trace(&format!("panel {cmd}"));
+                let result = self.action(cmd, &d["data"], key);
                 if key != 0 {
-                    self.views[sender].post(payload);
+                    if let Some(v) = self.view.as_ref() {
+                        match result {
+                            Ok(Some(data)) => v.post(json!({"key":key,"data":data})),
+                            Err(error) => v.post(json!({"key":key,"error":error})),
+                            Ok(None) => (),
+                        }
+                    }
+                } else if let Err(error) = result {
+                    trace(&error);
                 }
             }
-            "callback" => self.views["panel"].post(d),
+            "callback" => {
+                if let Some(v) = &self.view {
+                    v.post(d);
+                }
+            }
             "loaded" | "redirect" => self.sites.update(name, &d),
             "close" => {
                 let h = d.as_u64().unwrap_or_default() as HWND;
@@ -730,10 +817,10 @@ impl App {
             "sized" => {
                 let hwnd = d["hwnd"].as_u64().unwrap_or_default() as HWND;
                 let active = d["kind"] != SIZE_MINIMIZED && unsafe { IsWindowVisible(hwnd) != 0 };
-                if hwnd == self.panel {
+                if hwnd == self.panel && self.wanted {
                     self.panel_rendering(active);
                     if active {
-                        self.send("panel", "maximized", json!(d["kind"] == SIZE_MAXIMIZED));
+                        self.send("maximized", json!(d["kind"] == SIZE_MAXIMIZED));
                     }
                 } else if hwnd != self.bar && hwnd != self.menu {
                     self.sites.set_active(hwnd, active);
@@ -761,15 +848,15 @@ impl App {
                 };
                 match action {
                     1 => self.open(),
-                    2 | 3 => {
-                        self.open();
-                        self.send(
-                            "panel",
-                            "view",
-                            json!(if action == 2 { "history" } else { "settings" }),
-                        );
+
+                    2 | 3 => self.resume(Some((
+                        "view",
+                        json!(if action == 2 { "history" } else { "settings" }),
+                    ))),
+                    4 => {
+                        let _ = self
+                            .change_preference("enabled", json!(self.settings["enabled"] != true));
                     }
-                    4 => self.send("panel", "toggleSelection", Value::Null),
                     5 => unsafe {
                         PostQuitMessage(0);
                     },
@@ -780,37 +867,39 @@ impl App {
                 self.locked = d == true;
                 if self.locked {
                     self.close_panel();
+                    self.checkpoint = None;
+                    self.serial += 1;
+                    self.park_at = None;
                     self.sites.clear();
                     self.agents.clear();
                     for (_, s) in self.requests.drain() {
                         s.store(true, Ordering::Release);
                     }
+                } else if !self.wanted && self.view.is_some() {
+                    self.park_at = Some(Instant::now() + Duration::from_secs(5));
                 }
-                self.send("panel", "lock", d);
+                self.send("lock", d);
             }
             "agent" => {
                 if d["line"].is_null() {
                     self.agents.close(strval(&d, "id"));
                 }
-                self.send("panel", name, d);
+                self.send(name, d);
             }
             "http" => {
                 if d["bytes"].is_null() && d["status"].is_null() {
                     self.requests.remove(strval(&d, "id"));
                 }
-                self.send("panel", name, d);
+                self.send(name, d);
             }
-            "selection" if d["serial"] != self.serial => (),
-            _ => self.send("panel", name, d),
+
+            _ => self.send(name, d),
         }
     }
 }
-
-fn timer_period(poll: bool, warm: bool, expiring: bool, upkeep: bool) -> u32 {
+fn timer_period(poll: bool, expiring: bool, upkeep: bool) -> u32 {
     if poll {
         25
-    } else if warm {
-        120
     } else if expiring {
         200
     } else if upkeep {
@@ -821,9 +910,10 @@ fn timer_period(poll: bool, warm: bool, expiring: bool, upkeep: bool) -> u32 {
 }
 #[test]
 fn idle_has_no_tick_and_timers_are_prioritized() {
-    assert_eq!(timer_period(false, false, false, false), 0);
-    assert_eq!(timer_period(false, false, false, true), 900);
-    assert_eq!(timer_period(false, false, true, true), 200);
-    assert_eq!(timer_period(false, true, true, true), 120);
-    assert_eq!(timer_period(true, true, true, true), 25);
+    assert_eq!(timer_period(false, false, false), 0);
+    assert_eq!(timer_period(false, false, true), 900);
+    assert_eq!(timer_period(false, true, true), 200);
+    assert_eq!(timer_period(true, true, true), 25);
 }
+#[cfg(feature = "smoke")]
+include!("benchmark.rs");

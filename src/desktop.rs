@@ -113,6 +113,9 @@ unsafe fn mouse_button(input: HRAWINPUT) {
     }
 }
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = crate::toolbar::message(hwnd, msg, wp, lp) {
+        return result;
+    }
     match msg {
         WM_INPUT => mouse_button(lp as _),
         WM_NCCALCSIZE if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP != 0 => return 0,
@@ -238,7 +241,12 @@ pub fn window(title: &str, kind: &str, width: i32, height: i32) -> Result<HWND> 
         Ok(handle)
     }
 }
-pub fn local(h: HWND, name: &'static str, context: &mut WebContext) -> Result<WebView> {
+pub fn local(
+    h: HWND,
+    name: &'static str,
+    context: &mut WebContext,
+    instance: u64,
+) -> Result<WebView> {
     let url = format!("lens://localhost/ui/{name}.html");
     let trusted = format!("http://lens.localhost/ui/{name}.html");
     let allowed = trusted.clone();
@@ -268,6 +276,7 @@ pub fn local(h: HWND, name: &'static str, context: &mut WebContext) -> Result<We
             if let Ok(mut data) = serde_json::from_str::<Value>(message.body()) {
                 if data.is_object() {
                     data["sender"] = json!(name);
+                    data["instance"] = json!(instance);
                     emit("ipc", data);
                 }
             }
@@ -286,12 +295,13 @@ pub fn local(h: HWND, name: &'static str, context: &mut WebContext) -> Result<We
     }
     Ok(view)
 }
-// ShowWindow alone doesn't tell the WebView2 controller to release its
-// compositor surfaces. Keep JS awake for streaming answers and pending work.
+// Wry creates a child HWND even for the main view. Toggling only the
+// controller leaves that child hidden while the DOM still appears healthy.
+// Keep JS awake for streaming answers and pending work.
 pub fn set_rendering(view: &WebView, visible: bool) {
+    let _ = view.set_visible(visible);
     unsafe {
         let controller = view.controller();
-        let _ = controller.SetIsVisible(visible);
         if let Ok(web) = controller
             .CoreWebView2()
             .and_then(|web| web.cast::<ICoreWebView2_19>())

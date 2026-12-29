@@ -1,6 +1,6 @@
 [package]
 name = "kiteway-lens"
-version = "2.0.1"
+version = "2.1.0"
 authors = ["Kiteway Studio contributors"]
 edition = "2021"
 description = "Desktop AI assistant for questions, follow-ups, model comparison, writing and translation"

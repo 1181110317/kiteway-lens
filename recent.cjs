@@ -175,6 +175,12 @@ function createRecents(folder,storage,mode){
       throw error;
     }
   }
-  return {describe,context,save,remove,change,guard,clearMemory};
+  // In-memory handoff to the same Windows process while the renderer sleeps.
+  // Disk history is re-read through the regular encrypted storage path.
+  const suspend=()=>mode()==='session'?cache:null;
+  function restore(rows){
+    if(mode()==='session'&&Array.isArray(rows))cache=bounded(rows);
+  }
+  return {describe,context,save,remove,change,guard,clearMemory,suspend,restore};
 }
 module.exports={createRecents,agentQuestion};

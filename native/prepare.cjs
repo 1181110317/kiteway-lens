@@ -20,9 +20,6 @@ const code=['(()=>{','"use strict";',read('ipc'),
   read('services'),read('web'),read('app'), '})();'].join('\n');
 new Function(code);
 fs.writeFileSync(path.join(out,'lens.js'),code);
-// The floating controls only need the IPC shim. Don't parse the panel's
-// API clients, storage and agent adapters in two additional renderers.
-fs.writeFileSync(path.join(out,'controls.js'),['(()=>{','"use strict";',read('ipc'),'})();'].join('\n'));
 const table=[];
 function add(url,file){
   const mime={js:'text/javascript',css:'text/css',svg:'image/svg+xml',html:'text/html',png:'image/png'}[url.split('.').pop()];
@@ -30,8 +27,9 @@ function add(url,file){
   table.push(JSON.stringify('/'+url)+'=>Some(("'+mime+'",include_bytes!('+JSON.stringify(path.resolve(file))+'))),');
 }
 for(const f of fs.readdirSync('ui')){
+  if(/^(bar|menu)\./.test(f))continue;
   if(f.endsWith('.html')){
-    const entry=f==='panel.html'?'lens.js':'controls.js';
+    const entry='lens.js';
     const html=fs.readFileSync('ui/'+f,'utf8').replace('<script src="../assets/icons.js">',
       '<script src="../'+entry+'"></script>\n  <script src="../assets/icons.js">');
     fs.writeFileSync(path.join(out,f),html);
@@ -41,9 +39,38 @@ for(const f of fs.readdirSync('ui')){
 for(const name of ['icons.js','markdown-it.min.js',...fs.readdirSync('vendor/agent-logos').filter(n=>n.endsWith('.svg'))]){
   add('assets/'+name,'assets/'+name);
 }
-for(const entry of ['lens.js','controls.js'])add(entry,path.join(out,entry));
+add('lens.js',path.join(out,'lens.js'));
 add('lens.svg','lens.svg');
 const {Resvg}=require('@resvg/resvg-js');
+// The native toolbar uses antialiased premultiplied BGRA sprites. Keep the
+// artwork shared with the main panel and tint monochrome glyphs at paint time.
+const glyphs=JSON.parse(fs.readFileSync('assets/icons.js','utf8').trim().slice('const glyphs = '.length,-1));
+const sprites=[];
+function sprite(name,svg,mask){
+  const picture=new Resvg(svg,{fitTo:{mode:'width',value:32}}).render();
+  const {width,height,pixels}=picture,buffer=Buffer.alloc(1024*(mask?1:4));
+  for(let y=0;y<32;y++)for(let x=0;x<32;x++){
+    const i=(Math.floor(y*height/32)*width+x)*4,j=y*32+x,a=pixels[i+3];
+    if(mask){buffer[j]=a;continue;}
+    for(let k=0;k<3;k++)buffer[j*4+k]=Math.round(pixels[i+2-k]*a/255);
+    buffer[j*4+3]=a;
+  }
+  const file=path.resolve(out,name+'.pixel');
+  fs.writeFileSync(file,buffer);
+  sprites.push(JSON.stringify(name)+'=>include_bytes!('+JSON.stringify(file)+'),');
+}
+for(const name of ['languages','message-circle-question-mark','text-align-start','book-open','pen-line','list-checks',
+  'send-horizontal','wand-sparkles','columns-2','copy','settings-2','chevron-down','chevron-up','x','star','check',
+  'ellipsis','globe','bot','plug-zap','arrow-left-right','plus','zap']){
+  if(!glyphs[name])throw Error('Missing toolbar icon '+name);
+  sprite(name,'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+glyphs[name]+'</svg>',true);
+}
+for(const name of ['openai','kimi-color','gemini-color','claude-color','deepseek-color','qwen-color','opencode']){
+  sprite(name,fs.readFileSync('assets/'+name+'.svg'),name==='openai');
+}
+sprite('yuanbao','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#08b382" d="M3 5q0-2 3-2h12q3 0 3 3v10q0 3-3 3H11l-5 3v-3Q3 19 3 16Z"/><path d="M7 8.5h10m-9 6 3-3 2 2 3-3" stroke="white" stroke-linecap="round" stroke-width="2" fill="none"/></svg>',false);
+sprite('lens',fs.readFileSync('lens.svg'),false);
+fs.writeFileSync(path.join(out,'sprites.rs'),'fn sprite(name:&str)->&\'static [u8]{match name{\n'+sprites.join('\n')+'_=>&[]}}\n');
 const svg=fs.readFileSync('lens.svg');
 const rendered=new Resvg(svg,{fitTo:{mode:'width',value:32}}).render();
 const dib=Buffer.alloc(40+32*32*4+32*4);

@@ -18,6 +18,11 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Content-Type','text/event-stream');
     const send=content=>res.write('data: '+JSON.stringify({choices:[{delta:{content}}]})+'\n\n');
     if(benchmark){
+      if(messages.at(-1).content==='check-context'){
+        assert.equal(messages[0].content,'local-stream-benchmark');
+        assert(messages[1].content.includes('Line 300'));
+        send('Context restored');res.end('data: [DONE]\n\n');return;
+      }
       assert.equal(messages.at(-1).content,'local-stream-benchmark');
       for(let i=0;i<300&&!res.destroyed;i++){
         send('Line '+(i+1)+' · 本地流式回答。\n');
@@ -46,7 +51,11 @@ server.listen(49287,'127.0.0.1',()=>{
     child.on('exit',code=>{
       server.close();
       assert.equal(code,0);
-      assert.deepEqual(requests,['/v1/chat/completions']);
+      assert.deepEqual(requests,['/v1/chat/completions','/v1/chat/completions']);
+      const text=fs.readFileSync(report,'utf8');
+      assert(!text.includes('FAIL '));
+      assert.equal(text.match(/panel released/g)?.length,2);
+      assert(text.includes('PASS restored chat'));
     });
     return;
   }

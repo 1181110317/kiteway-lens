@@ -2,11 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md) · [All releases](https://github.com/1181110317/kiteway-lens/releases)
 
-**Rust + WebView2** · Windows x64 · v2.0.1 · [Portable · 544 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.0.1/Kiteway-Lens-2.0.1-x64-Portable.exe) · [Setup · 545 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.0.1/Kiteway-Lens-2.0.1-x64-Setup.exe)
+**Rust + WebView2** · Windows x64 · v2.1.0 · [Portable · 565 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.1.0/Kiteway-Lens-2.1.0-x64-Portable.exe) · [Setup · 566 KiB](https://github.com/1181110317/kiteway-lens/releases/download/v2.1.0/Kiteway-Lens-2.1.0-x64-Setup.exe)
 
 **A desktop AI assistant for selected text.** Highlight a passage in your browser, PDF reader or editor. Ask a question, follow up, or compare up to three models side by side. You can also summarize notes, extract tasks, rewrite a draft, translate text or create your own actions.
 
-The [2.0.0 portable download](https://github.com/1181110317/kiteway-lens/releases/tag/v2.0.0) was **553 KiB**. Version 2.0.1 trims it to **544 KiB**. Both sizes are compressed downloads and exclude the system WebView2 Runtime.
+Rust draws the selection toolbar and model menu directly. About five seconds after you close the window to the tray, Lens releases WebView2 if idle. Active replies, open sites and unsaved settings can keep it running. By default, you can reopen the window to finish a draft or continue a chat.
 
 <p align="center">
   <img src="guide/en/home.png" width="49%" alt="Select a service and an action on the home screen">
@@ -34,6 +34,8 @@ The [2.0.0 portable download](https://github.com/1181110317/kiteway-lens/release
 
 **Upgrading from 1.x** — The Rust app uses its own Windows profile. Set up connections and sign in again. Your previous profile is left untouched.
 
+The 2.1.0 portable download is **565 KiB**. The [2.0.0 portable download](https://github.com/1181110317/kiteway-lens/releases/tag/v2.0.0) was **553 KiB**. Both sizes exclude the system WebView2 Runtime.
+
 ## Build the Rust app on Windows
 
 Use Windows x64, Git, Node.js 24 with npm, and stable Rust. The desktop host is written in Rust. Cargo runs `build.rs` to embed the HTML, CSS, JavaScript and icons. Node.js is only used for development and packaging.
@@ -46,10 +48,10 @@ git clone https://github.com/1181110317/kiteway-lens.git
 cd kiteway-lens
 npm.cmd ci
 npm.cmd run build:rust
-& ".\dist\2.0.1\app\Kiteway Lens.exe"
+& ".\dist\2.1.0\app\Kiteway Lens.exe"
 ```
 
-`build:rust` runs `cargo build --release --locked` and collects the runtime files in `dist/2.0.1/app/`. Keep this folder together. For development, `npm.cmd start` builds and opens the app.
+`build:rust` runs `cargo build --release --locked` and collects the runtime files in `dist/2.1.0/app/`. Keep this folder together. For development, `npm.cmd start` builds and opens the app.
 
 <details>
 <summary>Using Cargo directly, packaging and testing</summary>
@@ -67,9 +69,9 @@ To make the two single-file downloads, install NSIS 3. Put `makensis.exe` on `PA
 npm.cmd run build
 ```
 
-Find `*-Portable.exe` and `*-Setup.exe` under `dist/2.0.1/`. For additional checks, run `npm.cmd test` for JavaScript, `npm.cmd run test:native` for a local desktop smoke test, or `npm.cmd run bench:native` for CPU, memory and toolbar timings. Run the last two separately. Both use a fresh profile, simulated selection and a loopback API.
+Find `*-Portable.exe` and `*-Setup.exe` under `dist/2.1.0/`. For additional checks, run `npm.cmd test` for JavaScript, `npm.cmd run test:native` for a local desktop smoke test, or `npm.cmd run bench:native` for CPU, memory and toolbar timings. Run the last two separately. Both use a fresh profile, simulated selection and a loopback API.
 
-The benchmark totals the app and its WebView2 processes. `PrivateWorkingSetMiB` is private RAM in use. `CPUPercent` is the average share of total CPU over 5.5 seconds per scene. The streaming test sends 300 chunks of text. External websites and local model inference can use additional resources.
+The benchmark totals the app and its WebView2 processes. `PrivateWorkingSetMiB` is private RAM in use. `CPUPercent` is the average share of total CPU over 5.5 seconds per scene. The streaming test sends 300 chunks of text. External websites and local model inference can use additional resources. Toolbar timing starts after text capture. The benchmark also reports median and 95th percentile times for 20 model switches, plus the time to reopen a streaming answer. When WebView2 has been released, a native preview appears while the answer window loads. The benchmark checks window visibility and verifies that drafts, history and conversation context survive a reload.
 
 </details>
 

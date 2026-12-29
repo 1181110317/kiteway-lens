@@ -1,7 +1,7 @@
 {
   "name": "kiteway-lens",
   "productName": "Kiteway Lens",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Rust desktop AI assistant for questions, follow-ups, model comparison, writing and translation with web models, APIs and local agents.",
   "repository": "github:1181110317/kiteway-lens",
   "author": "Kiteway Studio contributors",

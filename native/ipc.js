@@ -1,5 +1,5 @@
 const panel=location.pathname==='/ui/panel.html';
-let serial=0,listener,handler;
+let serial=0,listener,handler,resumeUI;
 const pending=new Map(), events=new Map();
 function post(cmd,data,key=0){window.ipc.postMessage(JSON.stringify({cmd,data,key}));}
 function native(cmd,data){
@@ -8,7 +8,7 @@ function native(cmd,data){
   });
 }
 function on(name,fn){events.set(name,fn);}
-function deliver(name,data){listener?.(name,data);}
+function deliver(name,data){return listener?.(name,data);}
 window.__lensNative=({key,event,data,error})=>{
   if(key){
     const item=pending.get(key);if(!item)return;
@@ -20,7 +20,9 @@ window.__lensNative=({key,event,data,error})=>{
 };
 window.lens=Object.freeze({
   call:(name,data)=>handler?handler(name,data):native(name,data),
-  listen:fn=>{listener=fn;if(!panel)post('ready');}
+  listen:fn=>{listener=fn;},
+  resume:()=>{const state=resumeUI;resumeUI=null;return state;},
+  mounted:()=>post('ready')
 });
 document.addEventListener('mousedown',e=>{
   if(e.button===0&&e.target.closest('header')&&!e.target.closest('button,select,label,input,textarea,a')){

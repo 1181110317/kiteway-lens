@@ -1,4 +1,4 @@
-let selection='',presentation=0;
+let presentation=0;
 const startup=(async()=>{
   const init=await native('init');
   paths=init.paths;tempRoot=init.temp;
@@ -8,8 +8,17 @@ const startup=(async()=>{
   profile={accounts:saved.accounts||{},links:saved.links||{}};
   store=createStore('',secureStore,navigator.language.toLowerCase().startsWith('zh')?'zh-CN':'en');
   recents=createRecents('',secureStore,()=>cfg().recentMode);
+  pinned=!!init.pinned;
+  if(init.resume){
+    const data=JSON.parse(init.resume);
+    recents.restore(data.recent);
+    for(const [key,value] of data.history)history.set(key,value);
+    for(const [key,value] of data.resumed)resumed.set(key,value);
+    resumeUI=data.ui;
+  }
   for(const [id,name] of Object.entries(profile.accounts))webState[id]={account:{state:'last',name}};
-  await syncSettings();post('ready');
+  await syncSettings();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>post('toolbarState',toolbarState(state())));
 })();
 async function dispatch(name,d){
   await startup;
@@ -54,34 +63,35 @@ on('visibility',visible=>{
   if(visible)deliver('web-resize');else displayed=[];
   updateMonitor();
 });
-on('clear',()=>{selection='';presentation++;resetJobs();deliver('clear');});
+on('clear',()=>{presentation++;resetJobs();deliver('clear');});
 on('lock',value=>{
   locked=value;if(!locked)return;
-  recents.clearMemory();selection='';presentation++;resetJobs();openChats.clear();frames.clear();displayed=[];
+  recents.clearMemory();presentation++;resetJobs();openChats.clear();frames.clear();displayed=[];
   updateMonitor();
   for(const id of Object.keys(webState))delete webState[id];
   deliver('clear');broadcast();
 });
-on('consider',d=>{
-  if(locked||!cfg().enabled||!inScope(d.program,cfg()))return;
-  post('readRange',{...d,fallback:cfg().fallback||cfg().browserFallback&&isBrowser(d.program)});
-});
-on('selection',d=>{
-  if(locked||!cfg().enabled||!selectText(d,cfg()))return;
-  selection=d.text.trim();post('offer',{...toolbarState(state()),serial:d.serial});
+on('suspend',ticket=>{
+  enqueue(()=>{
+    if(panelVisible||locked||active.size||requests.size||children.size||frames.size||pending.size)return;
+    const ui=deliver('checkpoint');
+    if(!ui)return;
+    const value=JSON.stringify({ui,history:[...history],resumed:[...resumed],recent:recents.suspend()});
+    if(value.length<=6000000)post('suspended',{ticket,value});
+  }).catch(()=>{});
 });
 on('action',async({cmd,data})=>{
   if(locked)return;
-  if(cmd==='dismiss'){selection='';return;}
   if(cmd==='primary')return handler('patch',{primary:data});
-  if(cmd==='copy'){if(selection)await native('copy',selection);selection='';return;}
   if(cmd==='settings'){deliver('view','settings');return;}
   if(cmd==='configureAction'){deliver('configure-action',data);return;}
-  if(cmd!=='begin'||!selection)return;
-  const text=selection;selection='';
+  if(cmd!=='begin'||!data?.text)return;
+  const text=data.text;
   const ids=data.compare?cfg().compare:[data.provider||cfg().primary];
   const number=++presentation;
-  await endChats();if(locked||number!==presentation)return;
+  try{await endChats();}
+  catch(e){if(!locked&&number===presentation){post('show');deliver('action-error',e.message);}return;}
+  if(locked||number!==presentation)return;
   deliver('begin',{action:data.action,text,ids,compare:!!data.compare,fresh:!!data.fresh,presentation:number});
 });
 on('toggleSelection',()=>handler('patch',{enabled:!cfg().enabled}));

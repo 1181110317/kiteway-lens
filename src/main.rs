@@ -2,10 +2,12 @@
 mod agents;
 mod desktop;
 mod http;
+mod resident;
 mod runtime;
 mod selection;
 mod sites;
 mod storage;
+mod toolbar;
 use desktop::*;
 use serde_json::{json, Value};
 use std::{
@@ -15,6 +17,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::*,
+    Graphics::Gdi::UpdateWindow,
     System::{Com::*, RemoteDesktop::*},
     UI::{HiDpi::*, WindowsAndMessaging::*},
 };

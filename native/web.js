@@ -22,6 +22,9 @@ function optionsFor(site,login=false){
     origin:new URL(site.home).origin,loginOrigin:site.loginOrigin||'',adapter:adapterFor(site)||'',zoom:opt.zoom};
 }
 async function display(slots){
+  // A cold launch may lay out the chat before the first "visibility" event.
+  // The visible viewport is replayed on reveal, including one-shot delivery.
+  if(!panelVisible&&slots.length)return [];
   const visible=slots.filter(slot=>siteById(slot.id)).slice(0,3);
   displayed=visible.map(slot=>slot.id);
   updateMonitor();
