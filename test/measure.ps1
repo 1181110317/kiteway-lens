@@ -4,6 +4,16 @@ $ErrorActionPreference = 'Stop'
 $report = Join-Path $PWD 'target\smoke.log'
 $cores = [Environment]::ProcessorCount
 
+function Read-LensLog {
+    # The test process opens the log for append on each event. Let it keep
+    # writing while the sampler checks for the next phase marker.
+    $file = [IO.File]::Open($report, 'Open', 'Read', 'ReadWrite')
+    try {
+        $reader = [IO.StreamReader]::new($file)
+        try { $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $file.Dispose() }
+}
+
 function Get-LensSample([int]$Root) {
     $rows = Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process |
         Where-Object { $_.IDProcess -eq $Root -or $_.Name -like 'msedgewebview2*' }
@@ -46,7 +56,7 @@ $start.EnvironmentVariables['LENS_BENCHMARK'] = '1'
 $child = [Diagnostics.Process]::Start($start)
 $clock = [Diagnostics.Stopwatch]::StartNew()
 foreach ($phase in 'home','tray','enabled','menu','after','stream','done') {
-    while ([IO.File]::ReadAllText($report) -notmatch "benchmark:$phase") {
+    while ((Read-LensLog) -notmatch "benchmark:$phase") {
         if ($child.HasExited -or $clock.Elapsed.TotalSeconds -gt 90) { throw "No $phase marker. Check target/smoke.log." }
         Start-Sleep -Milliseconds 60
     }
@@ -54,8 +64,12 @@ foreach ($phase in 'home','tray','enabled','menu','after','stream','done') {
 }
 if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 0) { throw 'Benchmark did not exit cleanly.' }
 $log = Get-Content -LiteralPath $report
+$times = @{}
 foreach ($item in 'panel ready','panel offer','bar layout','panel testToolbar','menu menuSize') {
     $match = $log | Where-Object { $_ -match "^[0-9]+ $item$" } | Select-Object -First 1
     if (!$match) { throw "Missing $item" }
-    Write-Host $match
+    $times[$item] = [int]$match.Split(' ')[0]
 }
+Write-Host ("Window creation to panel ready (ms)  " + $times['panel ready'])
+Write-Host ("Selection event to bar layout (ms)   " + ($times['bar layout'] - $times['panel offer']))
+Write-Host ("Menu click to layout (ms)            " + ($times['menu menuSize'] - $times['panel testToolbar']))
