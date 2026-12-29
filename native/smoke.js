@@ -18,8 +18,21 @@
     const prompt=await call('compose',{action:'explain',text:'选词测试'});
     check(prompt==='解释下面的话。\n\n选词测试','Prompt');
     const ipc=(cmd,data)=>window.ipc.postMessage(JSON.stringify({cmd,data}));
-    ipc('offer',{...await call('state'),serial:0});await wait(350);ipc('testToolbar','menu');await wait(520);
+    await call('patch',{enabled:true});
+    const until=async fn=>{
+      for(let i=0;i<100;i++){
+        if(await fn())return;
+        await wait(50);
+      }
+      throw Error('Toolbar timeout');
+    };
+    window.__lensNative({event:'selection',data:{serial:0,programName:'example.exe',text:'Selection'}});
+    await until(async()=>(await window.__testToolbar('check')).bar);
+    ipc('testToolbar','menu');
+    await until(async()=>(await window.__testToolbar('check')).menu);
     ipc('testToolbar','done');
+    await call('patch',{enabled:false});
+    log('PASS toolbar and menu');
     const form={name:'QA',base:'http://127.0.0.1:49287/v1',protocol:'openai',model:'local-test',primary:true,stream:true,key:'fixture-only'};
     const catalog=await call('models',form);
     check(catalog.models.some(m=>m.id===form.model),'Catalog');

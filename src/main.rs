@@ -41,12 +41,15 @@ fn as_int(d: &Value, k: &str) -> i32 {
 #[cfg(feature = "smoke")]
 fn trace(s: &str) {
     use std::io::Write;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    let t = START.get_or_init(Instant::now).elapsed();
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open("target/smoke.log")
     {
-        let _ = writeln!(f, "{s}");
+        let _ = writeln!(f, "{} {s}", t.as_millis());
     }
 }
 #[cfg(not(feature = "smoke"))]
@@ -96,10 +99,11 @@ fn run() -> Result<()> {
     }
     unsafe {
         WTSRegisterSessionNotification(panel, 0);
-        SetTimer(panel, 17, 25, None);
+        app.schedule();
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
-            if msg.message == WM_TIMER && msg.hwnd == panel && msg.wParam == 17 {
+            let mut changed = msg.message == WM_TIMER && msg.hwnd == panel && msg.wParam == 17;
+            if changed {
                 app.tick();
             } else if msg.message != WAKE {
                 TranslateMessage(&msg);
@@ -108,8 +112,13 @@ fn run() -> Result<()> {
             for _ in 0..80 {
                 let Ok((name, d)) = rx.try_recv() else { break };
                 app.event(name, d);
+                changed = true;
+            }
+            if changed {
+                app.schedule();
             }
         }
+        KillTimer(panel, 17);
         tray(panel, false);
         WTSUnRegisterSessionNotification(panel);
         drop(app);

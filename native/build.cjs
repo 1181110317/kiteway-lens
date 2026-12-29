@@ -6,11 +6,12 @@ const root=path.resolve(__dirname,'..');
 process.chdir(root);
 const mode=process.argv[2]||'build';
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('Use a 64-bit Windows build environment.');
-if(!['build','start','smoke'].includes(mode))throw Error('Unknown build mode');
+if(!['build','compile','start','smoke','bench'].includes(mode))throw Error('Unknown build mode');
+const testing=mode==='smoke'||mode==='bench';
 const run=(file,args,extra={})=>execFileSync(file,args,{stdio:'inherit',windowsHide:true,...extra});
 const {version}=require('../package.json');
 const flags=['--release','--locked'];
-if(mode==='smoke')flags.push('--features','smoke');
+if(testing)flags.push('--features','smoke');
 const artifacts=execFileSync('cargo',['build',...flags,'--message-format=json-render-diagnostics'],
   {encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','inherit'],maxBuffer:8e6})
   .trim().split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line));
@@ -25,7 +26,10 @@ if(gnu){
   if(!files.length)throw Error('WebView2Loader.dll was not produced by webview2-com-sys');
   fs.copyFileSync(files[0],loader);
 }
-if(mode==='smoke'){run(process.execPath,['test/native.cjs'],{env:{...process.env,LENS_TEST_BINARY:binary}});return;}
+if(testing){
+  run(process.execPath,['test/native.cjs',mode],{env:{...process.env,LENS_TEST_BINARY:binary}});
+  return;
+}
 if(mode==='start'){run(binary,[],{windowsHide:false});return;}
 const output=path.resolve(process.env.LENS_DIST_DIR||'dist',version);
 const stage=path.join(output,'app');
@@ -41,11 +45,13 @@ for(const p of resolved.packages.filter(p=>p.source)){
   text.push([p.name+' '+p.version,p.repository,p.license,...terms].filter(Boolean).join('\n'));
 }
 fs.writeFileSync(path.join(stage,'Notices.txt'),text.join('\n\n-------------------------\n\n'));
+console.log(path.join(stage,'Kiteway Lens.exe'));
+if(mode==='compile')return;
 const icons=buildDirs.map(dir=>path.join(dir,'lens.ico')).filter(f=>fs.existsSync(f));
 if(!icons.length)throw Error('App icon missing');
 const nsis=process.env.MAKENSIS||'makensis.exe';
 for(const kind of ['Setup','Portable']){
   const dest=path.join(output,'Kiteway-Lens-'+version+'-x64-'+kind+'.exe');
   run(nsis,['/V2','/DVERSION='+version,'/DOUTFILE='+dest,'/DICON='+icons[0],'/DAPP='+stage,...(gnu?['/DLOADER']:[]),...(kind==='Portable'?['/DPORTABLE']:[]),'native/windows.nsi']);
-  console.log(dest+'  '+(fs.statSync(dest).size/1048576).toFixed(2)+' MiB');
+  console.log(dest+'  '+Math.round(fs.statSync(dest).size/1024)+' KiB');
 }

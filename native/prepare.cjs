@@ -15,10 +15,14 @@ const wrapped=modules.map(file=>{
 });
 function read(name){return fs.readFileSync('native/'+name+'.js','utf8');}
 const code=['(()=>{','"use strict";',read('ipc'),
+  process.env.CARGO_FEATURE_SMOKE?'window.__testToolbar=operation=>native("testToolbar",operation);':'',
   'if(!panel)return;', 'const version='+JSON.stringify(version)+';',read('adapters'),...wrapped,
   read('services'),read('web'),read('app'), '})();'].join('\n');
 new Function(code);
 fs.writeFileSync(path.join(out,'lens.js'),code);
+// The floating controls only need the IPC shim. Don't parse the panel's
+// API clients, storage and agent adapters in two additional renderers.
+fs.writeFileSync(path.join(out,'controls.js'),['(()=>{','"use strict";',read('ipc'),'})();'].join('\n'));
 const table=[];
 function add(url,file){
   const mime={js:'text/javascript',css:'text/css',svg:'image/svg+xml',html:'text/html',png:'image/png'}[url.split('.').pop()];
@@ -27,8 +31,9 @@ function add(url,file){
 }
 for(const f of fs.readdirSync('ui')){
   if(f.endsWith('.html')){
+    const entry=f==='panel.html'?'lens.js':'controls.js';
     const html=fs.readFileSync('ui/'+f,'utf8').replace('<script src="../assets/icons.js">',
-      '<script src="../lens.js"></script>\n  <script src="../assets/icons.js">');
+      '<script src="../'+entry+'"></script>\n  <script src="../assets/icons.js">');
     fs.writeFileSync(path.join(out,f),html);
     add('ui/'+f,path.join(out,f));
   }else if(/\.(css|js)$/.test(f))add('ui/'+f,'ui/'+f);
@@ -36,7 +41,8 @@ for(const f of fs.readdirSync('ui')){
 for(const name of ['icons.js','markdown-it.min.js',...fs.readdirSync('vendor/agent-logos').filter(n=>n.endsWith('.svg'))]){
   add('assets/'+name,'assets/'+name);
 }
-add('lens.js',path.join(out,'lens.js'));add('lens.svg','lens.svg');
+for(const entry of ['lens.js','controls.js'])add(entry,path.join(out,entry));
+add('lens.svg','lens.svg');
 const {Resvg}=require('@resvg/resvg-js');
 const svg=fs.readFileSync('lens.svg');
 const rendered=new Resvg(svg,{fitTo:{mode:'width',value:32}}).render();

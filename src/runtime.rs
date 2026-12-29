@@ -14,8 +14,26 @@ struct Surface {
     hwnd: HWND,
     ready: bool,
     deferred: Option<Value>,
+    rendering: bool,
 }
 impl Surface {
+    fn new(hwnd: HWND, name: &'static str, context: &mut WebContext) -> Result<Self> {
+        let view = local(hwnd, name, context)?;
+        trace(name);
+        Ok(Self {
+            hwnd,
+            view,
+            ready: false,
+            deferred: None,
+            rendering: false,
+        })
+    }
+    fn rendering(&mut self, active: bool) {
+        if self.rendering != active {
+            self.rendering = active;
+            set_rendering(&self.view, active);
+        }
+    }
     fn post(&self, v: Value) {
         let _ = self
             .view
@@ -25,7 +43,7 @@ impl Surface {
         let msg = json!({"event":event,"data":data});
         if self.ready {
             self.post(msg)
-        } else {
+        } else if event != "state" || self.deferred.is_none() {
             self.deferred = Some(msg)
         }
     }
@@ -35,7 +53,8 @@ impl Surface {
             self.post(msg)
         }
     }
-    fn hide(&self) {
+    fn hide(&mut self) {
+        self.rendering(false);
         unsafe {
             ShowWindow(self.hwnd, SW_HIDE);
         }
@@ -43,7 +62,7 @@ impl Surface {
 }
 pub struct App {
     views: HashMap<&'static str, Surface>,
-    _context: WebContext,
+    context: WebContext,
     sites: sites::Sites,
     agents: agents::Agents,
     panel: HWND,
@@ -55,6 +74,13 @@ pub struct App {
     pinned: bool,
     serial: u64,
     last_down: bool,
+    listening: bool,
+    polling: bool,
+    timer: u32,
+    release_at: Option<Instant>,
+    warm_bar: bool,
+    warm_menu: bool,
+    toolbar_state: Value,
     from: Option<POINT>,
     point: POINT,
     last_click: Instant,
@@ -73,23 +99,11 @@ impl App {
         let menu = window("Lens Menu", "menu", 320, 280)?;
         let mut context = WebContext::new(Some(dir.join("interface")));
         let mut views = HashMap::new();
-        for (name, h) in [("panel", panel), ("bar", bar), ("menu", menu)] {
-            let view = local(h, name, &mut context)?;
-            views.insert(
-                name,
-                Surface {
-                    hwnd: h,
-                    view,
-                    ready: false,
-                    deferred: None,
-                },
-            );
-            trace(name);
-        }
+        views.insert("panel", Surface::new(panel, "panel", &mut context)?);
         let now = Instant::now();
         Ok(Self {
             views,
-            _context: context,
+            context,
             panel,
             bar,
             menu,
@@ -101,6 +115,13 @@ impl App {
             pinned: false,
             serial: 0,
             last_down: false,
+            listening: false,
+            polling: false,
+            timer: 0,
+            release_at: None,
+            warm_bar: false,
+            warm_menu: false,
+            toolbar_state: Value::Null,
             from: None,
             point: cursor(),
             last_click: now - Duration::from_secs(10),
@@ -114,6 +135,23 @@ impl App {
             started: now,
         })
     }
+    fn prepare(&mut self, name: &'static str) -> Result<()> {
+        if !self.views.contains_key(name) {
+            let h = match name {
+                "bar" => self.bar,
+                "menu" => self.menu,
+                _ => return Err("Unknown surface".into()),
+            };
+            self.views
+                .insert(name, Surface::new(h, name, &mut self.context)?);
+        }
+        Ok(())
+    }
+    fn hide(&mut self, name: &str) {
+        if let Some(view) = self.views.get_mut(name) {
+            view.hide();
+        }
+    }
     fn send(&mut self, name: &str, event: &str, d: Value) {
         if let Some(view) = self.views.get_mut(name) {
             view.send(event, d);
@@ -121,15 +159,37 @@ impl App {
     }
     fn dismiss(&mut self) {
         self.rail = None;
+        self.warm_menu = false;
+        self.toolbar_state = Value::Null;
         self.hover = false;
         self.epoch += 1;
-        self.views["menu"].hide();
-        self.views["bar"].hide();
+        self.hide("menu");
+        self.hide("bar");
+        if self.views.contains_key("menu")
+            || self.views.contains_key("bar") && (self.settings["enabled"] != true || self.locked)
+        {
+            // Keep the menu hot between consecutive selections.
+            let seconds = if self.settings["enabled"] == true && !self.locked {
+                45
+            } else {
+                2
+            };
+            self.release_at = Some(Instant::now() + Duration::from_secs(seconds));
+        }
+    }
+    fn panel_rendering(&mut self, active: bool) {
+        if let Some(v) = self.views.get_mut("panel") {
+            if v.rendering != active {
+                v.rendering(active);
+                v.send("visibility", json!(active));
+            }
+        }
+        self.sites.set_active(self.panel, active);
     }
     fn close_panel(&mut self) {
         self.dismiss();
-        self.views["panel"].hide();
-        self.send("panel", "visibility", json!(false));
+        self.panel_rendering(false);
+        self.hide("panel");
         if self.settings["clear"] == true {
             self.sites.clear();
             self.agents.clear();
@@ -137,40 +197,102 @@ impl App {
         }
     }
     fn open(&mut self) {
+        self.panel_rendering(true);
         unhide(self.panel);
-        self.send("panel", "visibility", json!(true));
+    }
+    // No periodic wakeups on an idle desktop. Poll only when the OS declines
+    // mouse registration, e.g. in a remote desktop session.
+    pub fn schedule(&mut self) {
+        let enabled = self.settings["enabled"] == true && !self.locked;
+        if enabled != self.listening {
+            self.last_down = false;
+            self.from = None;
+            if enabled {
+                self.polling = !cfg!(feature = "smoke")
+                    && (unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+                        || !watch_buttons(self.panel, true));
+                self.warm_bar = !self.views.contains_key("bar");
+            } else {
+                if !self.polling && !cfg!(feature = "smoke") {
+                    watch_buttons(self.panel, false);
+                }
+                self.polling = false;
+                self.warm_bar = false;
+            }
+            self.listening = enabled;
+        }
+        let expiring = self.rail.is_some()
+            && self.delay > 0
+            && !self.hover
+            && unsafe { IsWindowVisible(self.menu) == 0 };
+        let ms = timer_period(
+            self.polling,
+            self.warm_bar || self.warm_menu,
+            expiring,
+            self.release_at.is_some() || self.sites.needs_scan() || cfg!(feature = "smoke"),
+        );
+        if self.timer != ms {
+            unsafe {
+                if self.timer != 0 {
+                    KillTimer(self.panel, 17);
+                }
+                if ms != 0 {
+                    SetTimer(self.panel, 17, ms, None);
+                }
+            }
+            self.timer = ms;
+        }
     }
     pub fn tick(&mut self) {
         let now = Instant::now();
-        if cfg!(feature = "smoke") && self.started.elapsed() > Duration::from_secs(70) {
+        if cfg!(feature = "smoke") && self.started.elapsed() > Duration::from_secs(90) {
             trace("timeout");
             unsafe { PostQuitMessage(1) };
             return;
         }
-        if now.duration_since(self.scan) > Duration::from_millis(900) {
+        if self.warm_bar {
+            self.warm_bar = false;
+            let _ = self.prepare("bar");
+        }
+        if self.warm_menu {
+            self.warm_menu = false;
+            let _ = self.prepare("menu");
+        }
+        if self.release_at.is_some_and(|deadline| now >= deadline) && self.rail.is_none() {
+            self.release_at = None;
+            self.views.remove("menu");
+            if !self.listening {
+                self.views.remove("bar");
+            }
+        }
+        if now.duration_since(self.scan) >= Duration::from_millis(850) {
             self.sites.scan();
             self.scan = now;
         }
         if self.locked {
             return;
         }
-        let visible = self.rail.is_some();
-        if !visible && self.settings["enabled"] != true {
-            return;
-        }
-        if visible
+        if self.rail.is_some()
             && self.delay > 0
             && !self.hover
             && now > self.expires
             && unsafe { IsWindowVisible(self.menu) == 0 }
         {
             self.dismiss();
+            self.send("panel", "action", json!({"cmd":"dismiss"}));
         }
-        let down = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) < 0 };
-        if down == self.last_down {
+        if self.polling {
+            let down = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) < 0 };
+            if down != self.last_down {
+                self.button(down, cursor());
+            }
+        }
+    }
+    fn button(&mut self, down: bool, pt: POINT) {
+        if !self.listening || self.locked || down == self.last_down {
             return;
         }
-        let pt = cursor();
+        let now = Instant::now();
         self.last_down = down;
         if down {
             self.from = None;
@@ -179,7 +301,7 @@ impl App {
                 return;
             }
             self.serial += 1;
-            if visible {
+            if self.rail.is_some() {
                 self.dismiss();
                 self.send("panel", "action", json!({"cmd":"dismiss"}));
             }
@@ -198,9 +320,9 @@ impl App {
             }
         }
     }
-    fn toolbar(&mut self, d: &Value) {
-        if d["serial"] != self.serial {
-            return;
+    fn toolbar(&mut self, d: &Value) -> Result<()> {
+        if d["serial"] != self.serial || self.toolbar_state.is_null() || self.locked {
+            return Ok(());
         }
         let p = self.point;
         let area = work_area(p);
@@ -216,17 +338,32 @@ impl App {
             p.y + gap
         };
         if self.rail.is_none() {
+            if let Some(v) = self.views.get_mut("bar") {
+                v.rendering(true);
+            }
             place(self.bar, x, y, w, h);
+            self.warm_menu = !self.views.contains_key("menu");
         }
         self.rail = Some(d.clone());
         self.epoch += 1;
         self.expires = Instant::now() + Duration::from_secs(self.delay);
         if strval(d, "menu").is_empty() {
-            self.views["menu"].hide();
-            return;
+            self.hide("menu");
+            return Ok(());
         }
         let top = (y - area.top).max(area.bottom - y - h) - 12;
-        self.send("panel","menuNeeded",json!({"current":d["current"],"menu":d["menu"],"fresh":d["fresh"],"epoch":self.epoch,"maxHeight":((top as f64/factor)as i32).min(480),"maxWidth":340}));
+        self.warm_menu = false;
+        self.prepare("menu")?;
+        self.send(
+            "menu",
+            "menu",
+            json!({
+                "current":d["current"],"menu":d["menu"],"fresh":d["fresh"],"epoch":self.epoch,
+                "maxHeight":((top as f64/factor)as i32).min(480),"maxWidth":340,
+                "settings":self.toolbar_state,
+            }),
+        );
+        Ok(())
     }
     fn menu_size(&mut self, d: &Value) {
         if d["epoch"] != self.epoch {
@@ -247,11 +384,14 @@ impl App {
         } else {
             r.bottom + gap
         };
+        if let Some(v) = self.views.get_mut("menu") {
+            v.rendering(true);
+        }
         place(self.menu, x, y.max(a.top), w, h);
     }
     fn auxiliary(&mut self, sender: &str, cmd: &str, data: &Value) -> Result<Value> {
         match (sender, cmd) {
-            ("bar", "layout") => self.toolbar(data),
+            ("bar", "layout") => self.toolbar(data)?,
             ("menu", "menuSize") => self.menu_size(data),
             ("menu", "menuCommand") if data["epoch"] == self.epoch => {
                 self.send(
@@ -302,14 +442,19 @@ impl App {
     fn action(&mut self, sender: &str, cmd: &str, data: &Value, key: i64) -> Result<Option<Value>> {
         let h = self.panel;
         if cmd == "ready" {
-            self.views.get_mut(sender).unwrap().available();
+            if let Some(surface) = self.views.get_mut(sender) {
+                surface.available();
+            }
             if sender == "panel" {
                 self.open();
                 #[cfg(feature = "smoke")]
                 {
-                    let _ = self.views["panel"]
-                        .view
-                        .evaluate_script(include_str!("../native/smoke.js"));
+                    let script = if std::env::var_os("LENS_BENCHMARK").is_some() {
+                        include_str!("../native/bench.js")
+                    } else {
+                        include_str!("../native/smoke.js")
+                    };
+                    let _ = self.views["panel"].view.evaluate_script(script);
                 }
             }
             return Ok(Some(Value::Null));
@@ -338,10 +483,10 @@ impl App {
             }
             "paths" => agents::paths(),
             "configure" => {
+                self.settings = data.clone();
                 if data["enabled"] != true {
                     self.dismiss();
                 }
-                self.settings = data.clone();
                 json!(shortcut(
                     h,
                     if cfg!(feature = "smoke") {
@@ -358,13 +503,18 @@ impl App {
             "offer" if data["serial"] == self.serial && !self.locked => {
                 self.delay = data["duration"].as_u64().unwrap_or(10);
                 self.dismiss();
+                self.release_at = None;
+                self.prepare("bar")?;
+                self.toolbar_state = data.clone();
                 self.send("bar", "offer", data.clone());
                 Value::Null
             }
             "relay" => {
                 let target = strval(data, "to");
-                if matches!(target, "bar" | "menu") {
-                    self.send(target, strval(data, "event"), data["data"].clone());
+                let payload = &data["data"];
+                if target == "bar" && self.rail.is_some() {
+                    self.toolbar_state = payload.clone();
+                    self.send("bar", strval(data, "event"), payload.clone());
                 }
                 Value::Null
             }
@@ -522,7 +672,7 @@ impl App {
             }
             #[cfg(feature = "smoke")]
             "testToolbar" => {
-                if text == "menu" {
+                if text == "menu" && self.views.contains_key("bar") {
                     let _ = self.views["bar"].view.evaluate_script(
                         "document.querySelector('[data-do=\"toggle:more\"]').click()",
                     );
@@ -538,8 +688,18 @@ impl App {
     }
     pub fn event(&mut self, name: &str, d: Value) {
         match name {
+            "button" => self.button(
+                d["down"] == true,
+                POINT {
+                    x: as_int(&d, "x"),
+                    y: as_int(&d, "y"),
+                },
+            ),
             "ipc" => {
                 let sender = strval(&d, "sender");
+                if !self.views.contains_key(sender) {
+                    return;
+                }
                 let cmd = strval(&d, "cmd");
                 let key = d["key"].as_i64().unwrap_or(0);
                 #[cfg(feature = "smoke")]
@@ -568,9 +728,15 @@ impl App {
                 }
             }
             "sized" => {
-                if d["hwnd"] == self.panel as usize {
-                    self.send("panel", "maximized", json!(d["kind"] == SIZE_MAXIMIZED));
-                    self.send("panel", "web-resize", Value::Null);
+                let hwnd = d["hwnd"].as_u64().unwrap_or_default() as HWND;
+                let active = d["kind"] != SIZE_MINIMIZED && unsafe { IsWindowVisible(hwnd) != 0 };
+                if hwnd == self.panel {
+                    self.panel_rendering(active);
+                    if active {
+                        self.send("panel", "maximized", json!(d["kind"] == SIZE_MAXIMIZED));
+                    }
+                } else if hwnd != self.bar && hwnd != self.menu {
+                    self.sites.set_active(hwnd, active);
                 }
             }
             "hotkey" if !self.locked => {
@@ -638,4 +804,26 @@ impl App {
             _ => self.send("panel", name, d),
         }
     }
+}
+
+fn timer_period(poll: bool, warm: bool, expiring: bool, upkeep: bool) -> u32 {
+    if poll {
+        25
+    } else if warm {
+        120
+    } else if expiring {
+        200
+    } else if upkeep {
+        900
+    } else {
+        0
+    }
+}
+#[test]
+fn idle_has_no_tick_and_timers_are_prioritized() {
+    assert_eq!(timer_period(false, false, false, false), 0);
+    assert_eq!(timer_period(false, false, false, true), 900);
+    assert_eq!(timer_period(false, false, true, true), 200);
+    assert_eq!(timer_period(false, true, true, true), 120);
+    assert_eq!(timer_period(true, true, true, true), 25);
 }

@@ -1,5 +1,7 @@
 //! Website views never have the Lens IPC bridge, UI scheme or application scripts.
-use crate::{as_int, emit, eval_rect, json, scale, strval, window, Result, Value, Window};
+use crate::{
+    as_int, emit, eval_rect, json, scale, set_rendering, strval, window, Result, Value, Window,
+};
 use std::{
     collections::HashMap,
     sync::{
@@ -66,9 +68,16 @@ struct Page {
     info: Value,
     number: Arc<AtomicU64>,
     visible: bool,
+    rendering: bool,
     address: String,
 }
 impl Page {
+    fn render(&mut self, active: bool) {
+        if self.rendering != active {
+            self.rendering = active;
+            set_rendering(&self.view, active);
+        }
+    }
     fn signal(&mut self, ready: bool) {
         let url = self.view.url().unwrap_or_default();
         self.address = url.clone();
@@ -167,6 +176,7 @@ impl Sites {
                 info: d.clone(),
                 number: n,
                 visible: true,
+                rendering: true,
                 address: String::new(),
             };
             page.signal(false);
@@ -174,6 +184,7 @@ impl Sites {
         }
         let page = self.pages.get_mut(&k).unwrap();
         if login {
+            page.render(true);
             unsafe {
                 ShowWindow(page.parent, SW_RESTORE);
                 SetForegroundWindow(page.parent);
@@ -183,8 +194,12 @@ impl Sites {
             let p = |k: &str| (as_int(d, k).max(0) as f64 * factor).round() as i32;
             let bounds = eval_rect(p("x"), p("y"), p("width"), p("height"));
             let _ = page.view.set_bounds(bounds);
-            let _ = page.view.set_visible(true);
+            if !page.visible {
+                let _ = page.view.set_visible(true);
+                page.rendering = true;
+            }
             page.visible = true;
+            page.render(unsafe { IsWindowVisible(panel) != 0 && IsIconic(panel) == 0 });
         }
         Ok(())
     }
@@ -201,6 +216,7 @@ impl Sites {
             if p.parent == panel && p.visible && !slots.iter().any(|s| s["id"] == *id) {
                 let _ = p.view.set_visible(false);
                 p.visible = false;
+                p.render(false);
             }
         }
         for slot in slots {
@@ -217,6 +233,7 @@ impl Sites {
         let world = as_int(d, "world");
         let code = strval(d, "code");
         if !p.visible
+            || !p.rendering
             || unsafe { IsWindowVisible(p.parent) == 0 || IsIconic(p.parent) != 0 }
             || d["serial"] != p.number.load(Ordering::Acquire)
             || !matches!(world, 1017 | 1018)
@@ -245,9 +262,17 @@ impl Sites {
             }
         }
     }
+    pub fn set_active(&mut self, parent: HWND, active: bool) {
+        for page in self.pages.values_mut().filter(|p| p.parent == parent) {
+            page.render(active && page.visible);
+        }
+    }
+    pub fn needs_scan(&self) -> bool {
+        self.pages.values().any(|p| p.rendering)
+    }
     pub fn scan(&mut self) {
         for page in self.pages.values_mut() {
-            if page.visible && page.view.url().is_ok_and(|u| u != page.address) {
+            if page.rendering && page.view.url().is_ok_and(|u| u != page.address) {
                 page.signal(true);
             }
         }

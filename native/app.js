@@ -49,11 +49,16 @@ handler=async(name,data)=>{
   try{return await dispatch(name,data);}
   catch(e){throw new Error(i18n.error(store?cfg().locale:'en',e.message));}
 };
-on('visibility',visible=>{if(visible)deliver('web-resize');else displayed=[];});
+on('visibility',visible=>{
+  panelVisible=visible;
+  if(visible)deliver('web-resize');else displayed=[];
+  updateMonitor();
+});
 on('clear',()=>{selection='';presentation++;resetJobs();deliver('clear');});
 on('lock',value=>{
   locked=value;if(!locked)return;
   recents.clearMemory();selection='';presentation++;resetJobs();openChats.clear();frames.clear();displayed=[];
+  updateMonitor();
   for(const id of Object.keys(webState))delete webState[id];
   deliver('clear');broadcast();
 });
@@ -63,7 +68,7 @@ on('consider',d=>{
 });
 on('selection',d=>{
   if(locked||!cfg().enabled||!selectText(d,cfg()))return;
-  selection=d.text.trim();post('offer',{...state(),serial:d.serial});
+  selection=d.text.trim();post('offer',{...toolbarState(state()),serial:d.serial});
 });
 on('action',async({cmd,data})=>{
   if(locked)return;
@@ -79,5 +84,4 @@ on('action',async({cmd,data})=>{
   await endChats();if(locked||number!==presentation)return;
   deliver('begin',{action:data.action,text,ids,compare:!!data.compare,fresh:!!data.fresh,presentation:number});
 });
-on('menuNeeded',data=>post('relay',{to:'menu',event:'menu',data:{...data,settings:state()}}));
 on('toggleSelection',()=>handler('patch',{enabled:!cfg().enabled}));

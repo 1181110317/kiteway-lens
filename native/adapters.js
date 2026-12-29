@@ -72,7 +72,7 @@ on('http',({id,status,mime,bytes,error})=>{
   if(status){
     if(status===204||status===205||status===304){r.reject(new Error('接口未返回有效 JSON，请检查 API 地址。'));requests.delete(id);return;}
     r.resolve(new Response(r.stream,{status,headers:{'Content-Type':mime}}));
-  }else if(bytes)r.sink.enqueue(Uint8Array.from(bytes));
+  }else if(bytes)r.sink.enqueue(typeof bytes==='string'?encoder.encode(bytes):Uint8Array.from(bytes));
   else{
     if(error){const e=new Error('连接失败，请检查接口地址、代理和网络。接口不支持重定向。');r.reject(e);r.sink.error(e);}
     else r.sink.close();

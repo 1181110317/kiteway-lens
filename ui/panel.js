@@ -367,7 +367,7 @@ window.lens.listen((kind,data)=>{
   if(kind==='configure-action'){openSettings('prompts');editPrompt(data);}
   if(kind==='view' && data==='settings') openSettings();
   if(kind==='view' && data==='history')showHistory().catch(failure);
-  if(kind==='maximized'){expanded=data;syncHeader();}
+  if(kind==='maximized'&&expanded!==data){expanded=data;syncHeader();}
   if(kind==='begin'){
     closeModal(false);
     beginChat(data).then(()=>call('present',data.presentation)).catch(errorNote);

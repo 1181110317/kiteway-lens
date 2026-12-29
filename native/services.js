@@ -19,10 +19,21 @@ function state(){
   return {...snapshot(cfg(),webState),webChats,platform:'win32',version,revision,monitoring:cfg().enabled,
     shortcutBound,pinned,warning:''};
 }
+// Keep prompts, catalog entries, executable paths and service configuration in
+// the main panel. A selection event should only carry what the toolbar paints.
+function toolbarState(s){
+  const {primary,locale,theme,size,labels,duration,webChats,revision}=s;
+  const actions=s.actions.map(({id,icon,name})=>({id,icon,name}));
+  const providers=s.providers.map(({id,name,kind,logo,icon,custom,model,effort,home,webMode,
+    autoSend,account,accountOpen,status})=>({id,name,kind,logo,icon,custom,model,effort,home,webMode,
+    autoSend,account,accountOpen,status}));
+  const sites=Object.fromEntries(providers.filter(p=>s.sites[p.id]?.remembered).map(p=>[p.id,{remembered:true}]));
+  return {primary,locale,theme,size,labels,duration,webChats,revision,actions,providers,sites};
+}
 function broadcast(){
   revision++;const current=state();
   deliver('state',current);
-  if(selection)post('relay',{to:'bar',event:'state',data:current});
+  if(selection)post('relay',{to:'bar',event:'state',data:toolbarState(current)});
 }
 function save(){
   return native('save',{config:cfg(),history:cfg().recentMode==='disk'?files.get('recent.bin')||null:null,

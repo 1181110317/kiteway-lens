@@ -405,7 +405,8 @@ function receive({id,token,text,replace}){
   const area=el.closest('.feed');
   const wasWaiting=!!el.querySelector('i');
   const follow=area.scrollHeight-area.clientHeight-area.scrollTop<32;
-  el.textContent=turn.partial;
+  if(!replace&&!wasWaiting&&el.firstChild?.nodeType===Node.TEXT_NODE)el.firstChild.appendData(text);
+  else el.textContent=turn.partial;
   if(follow && !(wasWaiting&&el.offsetHeight>area.clientHeight))area.scrollTop=area.scrollHeight;
   syncJump(area);
 }

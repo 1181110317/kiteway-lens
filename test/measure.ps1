@@ -1,0 +1,61 @@
+# Started by npm run bench:native with its own loopback server and smoke binary.
+param([string]$Binary = 'target\release\kiteway-lens.exe')
+$ErrorActionPreference = 'Stop'
+$report = Join-Path $PWD 'target\smoke.log'
+$cores = [Environment]::ProcessorCount
+
+function Get-LensSample([int]$Root) {
+    $rows = Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process |
+        Where-Object { $_.IDProcess -eq $Root -or $_.Name -like 'msedgewebview2*' }
+    $ids = @($Root)
+    do {
+        $next = @($rows | Where-Object { $_.IDProcess -notin $ids -and $_.CreatingProcessID -in $ids })
+        $ids += @($next | ForEach-Object { $_.IDProcess })
+    } while ($next.Count -gt 0)
+    @($rows | Where-Object { $_.IDProcess -in $ids })
+}
+
+function Measure-LensPhase([string]$Name, [int]$Root) {
+    Start-Sleep -Milliseconds 2700
+    $before = @(Get-LensSample $Root)
+    Start-Sleep -Milliseconds 5500
+    $after = @(Get-LensSample $Root)
+    if ($before.Count -lt 2 -or $after.Count -lt 2) { throw "Missing WebView2 process tree for $Name" }
+    $cpu = 0.0
+    foreach ($p in $after) {
+        $old = $before | Where-Object { $_.IDProcess -eq $p.IDProcess }
+        if ($old) { $cpu += ($p.PercentProcessorTime - $old.PercentProcessorTime) / ($p.Timestamp_Sys100NS - $old.Timestamp_Sys100NS) }
+    }
+    [pscustomobject]@{
+        Phase = $Name
+        Processes = $after.Count
+        PrivateWorkingSetMiB = [Math]::Round(($after | Measure-Object -Property WorkingSetPrivate -Sum).Sum / 1MB, 1)
+        PrivateCommitMiB = [Math]::Round(($after | Measure-Object -Property PrivateBytes -Sum).Sum / 1MB, 1)
+        CPUPercent = [Math]::Round(100 * $cpu / $cores, 3)
+        CorePercent = [Math]::Round(100 * $cpu, 2)
+    }
+}
+
+$start = New-Object System.Diagnostics.ProcessStartInfo
+$start.FileName = (Resolve-Path -LiteralPath $Binary).Path
+$start.WorkingDirectory = $PWD.Path
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.EnvironmentVariables['LENS_BENCHMARK'] = '1'
+[IO.File]::WriteAllText($report, '')
+$child = [Diagnostics.Process]::Start($start)
+$clock = [Diagnostics.Stopwatch]::StartNew()
+foreach ($phase in 'home','tray','enabled','menu','after','stream','done') {
+    while ([IO.File]::ReadAllText($report) -notmatch "benchmark:$phase") {
+        if ($child.HasExited -or $clock.Elapsed.TotalSeconds -gt 90) { throw "No $phase marker. Check target/smoke.log." }
+        Start-Sleep -Milliseconds 60
+    }
+    if ($phase -ne 'done') { Measure-LensPhase $phase $child.Id }
+}
+if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 0) { throw 'Benchmark did not exit cleanly.' }
+$log = Get-Content -LiteralPath $report
+foreach ($item in 'panel ready','panel offer','bar layout','panel testToolbar','menu menuSize') {
+    $match = $log | Where-Object { $_ -match "^[0-9]+ $item$" } | Select-Object -First 1
+    if (!$match) { throw "Missing $item" }
+    Write-Host $match
+}

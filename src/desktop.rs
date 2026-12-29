@@ -8,12 +8,20 @@ use std::{
     num::NonZeroIsize,
     ptr::{null, null_mut},
 };
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+};
+use windows::core::Interface;
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{Dwm::*, Gdi::*},
     System::LibraryLoader::*,
     UI::{
-        Controls::Dialogs::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*,
+        Controls::Dialogs::*,
+        HiDpi::*,
+        Input::{KeyboardAndMouse::*, *},
+        Shell::*,
         WindowsAndMessaging::*,
     },
 };
@@ -66,8 +74,47 @@ const ICON: u32 = WM_APP + 7;
 pub const WAKE: u32 = WM_APP + 9;
 pub const ACTIVATE: u32 = WM_APP + 10;
 pub const CLASS: &str = "KitewayLensRust";
+// Use background mouse button notifications only while automatic selection is
+// enabled. No global hook, cursor tracking or keyboard input registration.
+pub fn watch_buttons(h: HWND, enabled: bool) -> bool {
+    let mouse = RAWINPUTDEVICE {
+        usUsagePage: 1,
+        usUsage: 2,
+        dwFlags: if enabled {
+            RIDEV_INPUTSINK
+        } else {
+            RIDEV_REMOVE
+        },
+        hwndTarget: if enabled { h } else { null_mut() },
+    };
+    unsafe { RegisterRawInputDevices(&mouse, 1, size_of::<RAWINPUTDEVICE>() as u32) != 0 }
+}
+unsafe fn mouse_button(input: HRAWINPUT) {
+    let mut data: RAWINPUT = zeroed();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    if GetRawInputData(
+        input,
+        RID_INPUT,
+        &mut data as *mut _ as _,
+        &mut size,
+        size_of::<RAWINPUTHEADER>() as u32,
+    ) == u32::MAX
+        || data.header.dwType != RIM_TYPEMOUSE
+    {
+        return;
+    }
+    let flags = data.data.mouse.Anonymous.Anonymous.usButtonFlags as u32;
+    if flags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_LEFT_BUTTON_UP) != 0 {
+        let p = cursor();
+        emit(
+            "button",
+            json!({"down":flags & RI_MOUSE_LEFT_BUTTON_DOWN != 0,"x":p.x,"y":p.y}),
+        );
+    }
+}
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
+        WM_INPUT => mouse_button(lp as _),
         WM_NCCALCSIZE if GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_POPUP != 0 => return 0,
         WM_GETMINMAXINFO => {
             let m = &mut *(lp as *mut MINMAXINFO);
@@ -207,6 +254,7 @@ pub fn local(h: HWND, name: &'static str, context: &mut WebContext) -> Result<We
                 .unwrap()
         })
         .with_url(&url)
+        .with_visible(false)
         .with_devtools(false)
         .with_hotkeys_zoom(false)
         .with_focused(name == "panel")
@@ -237,6 +285,24 @@ pub fn local(h: HWND, name: &'static str, context: &mut WebContext) -> Result<We
         }
     }
     Ok(view)
+}
+// ShowWindow alone doesn't tell the WebView2 controller to release its
+// compositor surfaces. Keep JS awake for streaming answers and pending work.
+pub fn set_rendering(view: &WebView, visible: bool) {
+    unsafe {
+        let controller = view.controller();
+        let _ = controller.SetIsVisible(visible);
+        if let Ok(web) = controller
+            .CoreWebView2()
+            .and_then(|web| web.cast::<ICoreWebView2_19>())
+        {
+            let _ = web.SetMemoryUsageTargetLevel(if visible {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+            } else {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+            });
+        }
+    }
 }
 pub fn place(h: HWND, x: i32, y: i32, w: i32, height: i32) {
     unsafe {

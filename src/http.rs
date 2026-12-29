@@ -173,9 +173,28 @@ unsafe fn request(d: &Value, stop: &AtomicBool) -> Option<()> {
         if total > 8388608 {
             return None;
         }
-        emit("http", json!({"id":id,"bytes":&buf[..n as usize]}));
+        emit(
+            "http",
+            json!({"id":id,"bytes":wire_chunk(&buf[..n as usize])}),
+        );
     }
     Some(())
+}
+// Text is the common case. Avoid a serde_json::Value and a JavaScript number
+// per byte, but preserve exact bytes for binary data and split UTF-8 sequences.
+fn wire_chunk(bytes: &[u8]) -> Value {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Value::String(text.to_owned()),
+        Err(_) => json!(bytes),
+    }
+}
+#[test]
+fn transport_keeps_split_utf8_and_binary_bytes() {
+    let text = "data: 你好\n\n";
+    assert_eq!(wire_chunk(text.as_bytes()), text);
+    assert_eq!(wire_chunk(&[0xe4, 0xbd]), json!([228, 189]));
+    assert_eq!(wire_chunk(&[0xa0]), json!([160]));
+    assert_eq!(wire_chunk(&[0xff, 0, 1]), json!([255, 0, 1]));
 }
 #[test]
 fn rejects_cleartext_remote_services() {
